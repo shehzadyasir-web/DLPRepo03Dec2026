@@ -38,6 +38,8 @@ button { cursor: pointer; border: none; border-radius: 8px; padding: 0.55rem 1re
 button.secondary { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
 button:disabled { opacity: 0.5; cursor: not-allowed; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.25rem; box-shadow: var(--shadow); }
+ul.tight { margin: 0.25rem 0 0; padding-left: 1.25rem; line-height: 1.45; }
+.nowrap { white-space: nowrap; }
 .muted { color: var(--muted); font-size: 0.92rem; }
 .grid { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
 .grid th, .grid td { border-bottom: 1px solid var(--border); padding: 0.6rem 0.5rem; text-align: left; }

@@ -54,7 +54,15 @@
 
 - **React + TypeScript** (`console/`) with modern layout, dark/light theme, Overview / Incidents / Compliance
 - Flask auto-selects `dlp/web/dist` when built; legacy vanilla console remains fallback
-- Cookie session migration + full page parity (Policy, Agents, Audit) — follow-up slices
+- First pages: Overview / Incidents / Compliance (stack parent for Phase 4)
+
+## Phase 4 — console parity + Go API slice (branch `cursor/phase-4-console-go-api-709a`)
+
+- React pages: Policy, Agents, Audit, Users/MFA, Reports (permission-aware nav; legacy `dlp/web` still fallback)
+- `DLP_GO_API_URL` proxies selected **GET** routes to `services/dlpd` (`dlp/go_proxy.py`); writes / ingest / auth / policy engine remain Flask
+- Go handlers: session (`dlps_`) + dev static tokens, RBAC, incidents list/detail, overview, agents, audit, policy versions
+
+**Still on Flask (not blocked, next slices):** POST/policy mutations, ingest, full `reports.summary` port, PostgreSQL reader in `dlpd`, compliance compute, step-up in Go
 
 ## Stack target (unchanged)
 

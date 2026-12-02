@@ -23,6 +23,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 export type Me = {
   username: string;
   roles: string[];
+  channels?: string[];
   mfa: boolean;
   permissions?: string[];
 };

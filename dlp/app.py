@@ -136,6 +136,27 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         # PCI DSS 10.2.2: origination of every audited event
         AUDIT_ORIGIN.set({"ip": request.remote_addr, "ua": (request.user_agent.string or "")[:200]})
 
+    if cfg.go_api_url:
+        import os as _os
+
+        _os.environ["DLP_GO_API_URL"] = cfg.go_api_url
+
+    @app.before_request
+    def _go_api_proxy():
+        from .go_proxy import try_proxy
+
+        hit = try_proxy(request)
+        if hit is None:
+            return None
+        payload, status, hdrs = hit
+        if isinstance(payload, dict):
+            resp = jsonify(payload)
+            resp.status_code = status
+            for k, v in hdrs.items():
+                resp.headers[k] = v
+            return resp
+        return Response(payload, status=status, headers=hdrs)
+
     @app.after_request
     def headers(resp):
         resp.headers["X-Content-Type-Options"] = "nosniff"

@@ -1,4 +1,4 @@
-// dlpd: Go management API slice — health and content extraction worker (Phase 2).
+// dlpd: Go management API (incremental) — health, /api read slice, content extraction worker.
 package main
 
 import (
@@ -11,11 +11,33 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"dlp.services/dlpd/internal/mgmt"
 )
 
 func main() {
 	addr := flag.String("addr", ":8091", "listen address")
+	apiOnly := flag.Bool("api-only", false, "management API only (no extract worker)")
 	flag.Parse()
+	if os.Getenv("DLP_DATABASE_URL") != "" {
+		mux := http.NewServeMux()
+		db, err := mgmt.OpenDB()
+		if err != nil {
+			log.Fatalf("database: %v", err)
+		}
+		srv := mgmt.NewServer(db)
+		mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"ok":true,"service":"dlpd"}`))
+		})
+		mux.HandleFunc("/v1/ready", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+		srv.Register(mux)
+		if !*apiOnly {
+			mux.HandleFunc("/v1/extract", extractHandler)
+		}
+		log.Printf("dlpd listening on %s (management API + worker)", *addr)
+		log.Fatal(http.ListenAndServe(*addr, mux))
+	}
 	http.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"ok":true,"service":"dlpd"}`))
@@ -24,7 +46,7 @@ func main() {
 		w.WriteHeader(http.StatusOK)
 	})
 	http.HandleFunc("/v1/extract", extractHandler)
-	log.Printf("dlpd listening on %s", *addr)
+	log.Printf("dlpd listening on %s (worker only — set DLP_DATABASE_URL for /api)", *addr)
 	log.Fatal(http.ListenAndServe(*addr, nil))
 }
 

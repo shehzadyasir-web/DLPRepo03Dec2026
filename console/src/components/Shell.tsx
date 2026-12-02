@@ -1,12 +1,18 @@
 import { ReactNode, useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { Me, setToken } from "../api";
+import { can } from "../lib/perm";
 import "./Shell.css";
 
-const NAV = [
+const NAV: { to: string; label: string; perm?: string }[] = [
   { to: "/", label: "Overview" },
   { to: "/incidents", label: "Incidents" },
-  { to: "/compliance", label: "Compliance" },
+  { to: "/reports", label: "Reports", perm: "report.read" },
+  { to: "/policy", label: "Policy", perm: "policy.read" },
+  { to: "/agents", label: "Agents", perm: "agent.manage" },
+  { to: "/compliance", label: "Compliance", perm: "compliance.read" },
+  { to: "/audit", label: "Audit", perm: "audit.read" },
+  { to: "/users", label: "Users", perm: "user.manage" },
 ];
 
 export default function Shell({ me, children }: { me: Me; children: ReactNode }) {
@@ -33,8 +39,8 @@ export default function Shell({ me, children }: { me: Me; children: ReactNode })
             </div>
           </div>
           <nav>
-            {NAV.map((n) => (
-              <Link key={n.to} to={n.to} className={loc.pathname === n.to ? "active" : ""}>
+            {NAV.filter((n) => !n.perm || can(me, n.perm)).map((n) => (
+              <Link key={n.to} to={n.to} className={loc.pathname === n.to || (n.to !== "/" && loc.pathname.startsWith(n.to)) ? "active" : ""}>
                 {n.label}
               </Link>
             ))}
