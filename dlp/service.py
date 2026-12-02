@@ -387,6 +387,8 @@ class DlpService:
                 samples = [_SAD_SAMPLE]
             elif ident.data_class == "pan":
                 samples = [truncate_pan(s) for s in hits[:8]]
+            elif ident.spec.get("detector") == "credentials":
+                samples = ["***"] * min(8, len(hits))
             else:
                 samples = [redact(s) for s in hits[:8]]
             out.append({"id": ident.id, "count": len(hits), "data_class": ident.data_class,

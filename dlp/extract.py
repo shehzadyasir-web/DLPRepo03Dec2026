@@ -26,6 +26,7 @@ MAX_IMAGE = 10 << 20
 MAX_PIXELS = 40_000_000          # decompression-bomb guard for images
 TIMEOUT = 30
 MEM_LIMIT = 768 << 20
+MAX_SUBPROCESS_OUTPUT = 4 << 20   # cap stdout/stderr retained in the parent (hostile children)
 
 
 @dataclass
@@ -39,6 +40,12 @@ def _limits():                     # runs in the child before exec
     resource.setrlimit(resource.RLIMIT_CPU, (TIMEOUT, TIMEOUT))
     resource.setrlimit(resource.RLIMIT_AS, (MEM_LIMIT, MEM_LIMIT))
     os.setsid()
+
+
+def _cap_output(blob: bytes) -> bytes:
+    if len(blob) <= MAX_SUBPROCESS_OUTPUT:
+        return blob
+    return blob[:MAX_SUBPROCESS_OUTPUT]
 
 
 class _WinJob:
@@ -106,7 +113,7 @@ def _run(cmd: list[str], data: bytes | None = None, mem: int = MEM_LIMIT,
          cpu: int = TIMEOUT) -> tuple[int, bytes, bytes]:
     if resource is not None:
         p = subprocess.run(cmd, input=data, capture_output=True, timeout=TIMEOUT, preexec_fn=_limits, check=False)
-        return p.returncode, p.stdout, p.stderr
+        return p.returncode, _cap_output(p.stdout), _cap_output(p.stderr)
     # Windows: start suspended is not exposed by subprocess, so the child is assigned to the job immediately
     # after creation; it cannot have read the (hostile) input yet because stdin is only written afterwards.
     job = _WinJob(mem, cpu) if sys.platform == "win32" else None
@@ -120,7 +127,7 @@ def _run(cmd: list[str], data: bytes | None = None, mem: int = MEM_LIMIT,
                 p.kill()
                 raise
         out, err = p.communicate(data, timeout=TIMEOUT)
-        return p.returncode, out, err
+        return p.returncode, _cap_output(out), _cap_output(err)
     except subprocess.TimeoutExpired:
         p.kill()
         p.communicate()

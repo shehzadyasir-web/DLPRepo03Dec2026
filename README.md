@@ -185,7 +185,7 @@ The DLP supports **PCI DSS v4.0.1**, the only active version. v4.0 was retired o
 
 These features are evidence for your QSA, not an attestation of compliance. See [docs/PCI-DSS.md](docs/PCI-DSS.md).
 
-The **Compliance** tab also provides evidence for selected Bank Negara Malaysia RMiT DLP requirements, with related NIST CSF 2.0 and PCI DSS references. It shows the active policy scope and the checks the institution needs to perform. [RMiT evidence guide](docs/MALAYSIA-RMIT.md)
+The **Compliance** tab provides evidence for **Malaysia PDPA 2010** (including 2024 breach-notification themes), selected **Bank Negara Malaysia RMiT** requirements, and **PCI DSS v4.0.1**, with related NIST CSF 2.0 cross-references where applicable. [PDPA](docs/PDPA-MALAYSIA.md) · [RMiT](docs/MALAYSIA-RMIT.md) · [PCI](docs/PCI-DSS.md)
 
 ## Run on a cloud
 

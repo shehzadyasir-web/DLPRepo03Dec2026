@@ -28,7 +28,7 @@ from .models import Channel
 from .notify import Notifier
 from .agents import AgentService, summarize as agent_summary
 from .pci import PciCompliance, run_maintenance
-from . import rmit
+from . import pdpa, rmit
 from .policy import PolicyError
 from .idfile import apply_to_accounts, load_identity_files
 from .rbac import Directory, Principal
@@ -910,6 +910,21 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     @auth("compliance.read")
     def compliance_rmit():
         return jsonify(rmit.report(svc, g.principal.channels))
+
+    @app.get("/api/compliance/pdpa")
+    @auth("compliance.read")
+    def compliance_pdpa():
+        return jsonify(pdpa.report(svc, store, cfg, g.principal.channels, notifier))
+
+    @app.get("/api/compliance/pdpa.csv")
+    @auth("compliance.read")
+    def compliance_pdpa_csv():
+        if not g.principal.can("report.export"):
+            return deny(403, "missing permission report.export", "report.export")
+        evidence = pdpa.report(svc, store, cfg, g.principal.channels, notifier)
+        store.audit(g.principal.username, "report.export", "pdpa-evidence.csv")
+        return Response(pdpa.to_csv(evidence), mimetype="text/csv", headers={
+            "Content-Disposition": f'attachment; filename="pdpa-evidence-{evidence["generated_at"][:10]}.csv"'})
 
     @app.get("/api/compliance/rmit.csv")
     @auth("compliance.read")

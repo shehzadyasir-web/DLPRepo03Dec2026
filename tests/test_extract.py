@@ -8,6 +8,12 @@ import pytest
 from dlp import extract as X
 from dlp.connectors.email import ExtractionBudget, extract_parts
 
+
+def test_subprocess_output_cap():
+    from dlp.extract import MAX_SUBPROCESS_OUTPUT, _cap_output
+    assert len(_cap_output(b"x" * (MAX_SUBPROCESS_OUTPUT + 99))) == MAX_SUBPROCESS_OUTPUT
+
+
 pytestmark = pytest.mark.skipif(not (shutil.which("tesseract") and shutil.which("pdftotext")),
                                 reason="poppler/tesseract not installed")
 CARD = "4111 1111 1111 1111"
