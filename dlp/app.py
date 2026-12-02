@@ -37,7 +37,10 @@ from .service import DlpService, Forbidden, LifecycleError
 from .store import AUDIT_ORIGIN, STATUSES, Store, load_key
 
 ROOT = Path(__file__).resolve().parents[1]
-WEB = Path(__file__).resolve().parent / "web"
+_WEB_LEGACY = Path(__file__).resolve().parent / "web"
+_WEB_REACT = _WEB_LEGACY / "dist"
+WEB = _WEB_REACT if (_WEB_REACT / "index.html").is_file() else _WEB_LEGACY
+REACT_CONSOLE = WEB == _WEB_REACT
 SYSTEM = Principal("system:fixture-loader", ["ingest_service"])
 log = logging.getLogger("dlp.http")
 
@@ -306,7 +309,18 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
 
     @app.get("/static/<path:name>")
     def static_files(name):
-        return send_from_directory(WEB, name)
+        root = WEB
+        if REACT_CONSOLE and name.startswith("assets/") and not (WEB / name).is_file():
+            root = _WEB_LEGACY
+        return send_from_directory(root, name)
+
+    if REACT_CONSOLE:
+        @app.get("/<path:spa_path>")
+        def spa_shell(spa_path: str):
+            if spa_path.startswith("api/") or spa_path == "favicon.ico":
+                from flask import abort
+                abort(404)
+            return send_from_directory(WEB, "index.html")
 
     # ------------------------------------------------------------------ identity
     @app.post("/api/auth/recovery-codes")

@@ -1,0 +1,39 @@
+import { Navigate, Route, Routes } from "react-router-dom";
+import { useEffect, useState } from "react";
+import Shell from "./components/Shell";
+import LoginPage from "./pages/Login";
+import OverviewPage from "./pages/Overview";
+import IncidentsPage from "./pages/Incidents";
+import CompliancePage from "./pages/Compliance";
+import { Me, api, getToken } from "./api";
+
+export default function App() {
+  const [me, setMe] = useState<Me | null>(null);
+  const [loading, setLoading] = useState(!!getToken());
+
+  useEffect(() => {
+    const t = getToken();
+    if (!t) return;
+    api<Me>("/api/me")
+      .then(setMe)
+      .catch(() => setMe(null))
+      .finally(() => setLoading(false));
+  }, []);
+
+  if (!getToken()) {
+    return <LoginPage onLogin={setMe} />;
+  }
+  if (loading) return <p className="muted" style={{ padding: "2rem" }}>Loading console…</p>;
+  if (!me) return <LoginPage onLogin={setMe} />;
+
+  return (
+    <Shell me={me}>
+      <Routes>
+        <Route path="/" element={<OverviewPage />} />
+        <Route path="/incidents" element={<IncidentsPage />} />
+        <Route path="/compliance" element={<CompliancePage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Shell>
+  );
+}

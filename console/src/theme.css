@@ -1,0 +1,48 @@
+:root {
+  color-scheme: light dark;
+  --font: "Segoe UI", system-ui, -apple-system, sans-serif;
+  --radius: 10px;
+  --bg: #f4f6f9;
+  --surface: #ffffff;
+  --surface-2: #eef1f6;
+  --border: #d8dee8;
+  --text: #0f172a;
+  --muted: #64748b;
+  --accent: #1d4ed8;
+  --accent-soft: #dbeafe;
+  --danger: #b91c1c;
+  --success: #047857;
+  --warn: #b45309;
+  --sidebar-w: 260px;
+  --shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+}
+
+:root.dark {
+  --bg: #0b1220;
+  --surface: #111827;
+  --surface-2: #1e293b;
+  --border: #334155;
+  --text: #f1f5f9;
+  --muted: #94a3b8;
+  --accent: #60a5fa;
+  --accent-soft: #1e3a5f;
+  --shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+}
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body { font-family: var(--font); background: var(--bg); color: var(--text); }
+a { color: var(--accent); }
+button, input, select, textarea { font: inherit; }
+button { cursor: pointer; border: none; border-radius: 8px; padding: 0.55rem 1rem; background: var(--accent); color: #fff; }
+button.secondary { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.25rem; box-shadow: var(--shadow); }
+.muted { color: var(--muted); font-size: 0.92rem; }
+.grid { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.grid th, .grid td { border-bottom: 1px solid var(--border); padding: 0.6rem 0.5rem; text-align: left; }
+.badge { display: inline-block; padding: 0.15rem 0.5rem; border-radius: 999px; font-size: 0.75rem; background: var(--surface-2); }
+.badge.critical { background: #fecaca; color: #7f1d1d; }
+:root.dark .badge.critical { background: #7f1d1d; color: #fecaca; }
+.banner { padding: 0.5rem 1rem; background: #fef3c7; color: #92400e; border-bottom: 1px solid #fcd34d; font-size: 0.85rem; }
+:root.dark .banner { background: #422006; color: #fde68a; border-color: #78350f; }

@@ -50,10 +50,11 @@
 - **`notify_outbox`** durable SIEM/webhook queue (`DLP_NOTIFY_DURABLE=1` with database)
 - Remaining Flask routes stay in Python until a later migration slice
 
-## Phase 3 — console
+## Phase 3 — console (branch `cursor/phase-3-react-console-709a`)
 
-- **React + TypeScript** SPA with feature parity to `dlp/web/`
-- Cookie sessions + CSRF; keep RBAC/MFA/step-up semantics
+- **React + TypeScript** (`console/`) with modern layout, dark/light theme, Overview / Incidents / Compliance
+- Flask auto-selects `dlp/web/dist` when built; legacy vanilla console remains fallback
+- Cookie session migration + full page parity (Policy, Agents, Audit) — follow-up slices
 
 ## Stack target (unchanged)
 

@@ -38,6 +38,12 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-eng poppler-utils
       - name: Install (pinned)
         run: pip install -r requirements-lock.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Build React console
+        working-directory: console
+        run: npm ci && npm run build
       - name: Playwright Chromium
         # Branded google-chrome on the runner refuses --load-extension; extension tests need Chromium.
         run: python -m playwright install chromium
