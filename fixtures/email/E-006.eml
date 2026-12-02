@@ -1,0 +1,29 @@
+From: dave@acme.example
+To: dave.personal@personal-mail.example
+Subject: backup
+Message-ID: <E-006@acme.example>
+Date: Fri, 20 Nov 2026 10:25:00 +0000
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="===============6973610467834970596=="
+
+--===============6973610467834970596==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+my stuff
+
+--===============6973610467834970596==
+Content-Type: application/zip
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="backup.zip"
+MIME-Version: 1.0
+
+UEsDBBQAAAAIAABQdF03J75OfQAAAKsAAAAQAAAAbmVzdGVkL2lubmVyLnppcAvwZmYRYWBg4GBg
+CCiJZcn0ktBnYGBYycDAwMvAwJBcWlySn5taVKyXXFxWXPKt9GopHy/fRVMTAwMjwwdFLqIGLuIG
+TuIGbuIGjuIGruIGzuIG7uIbHMQ3sDAEeDMyiTDjNhsGGhgZ0G0K8GZlAwkyMjAyWDMwMESBFQIA
+UEsDBBQAAAAIAABQdF2gtg5aBgAAAAQAAAAJAAAAbm90ZXMudHh0K8lPyQcAUEsBAhQDFAAAAAgA
+AFB0XTcnvk59AAAAqwAAABAAAAAAAAAAAAAAAIABAAAAAG5lc3RlZC9pbm5lci56aXBQSwECFAMU
+AAAACAAAUHRdoLYOWgYAAAAEAAAACQAAAAAAAAAAAAAAgAGrAAAAbm90ZXMudHh0UEsFBgAAAAAC
+AAIAdQAAANgAAAAAAA==
+
+--===============6973610467834970596==--

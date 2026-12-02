@@ -1,0 +1,230 @@
+{
+  "corpus": {
+    "docs": 3600,
+    "per_class": 300,
+    "seed": 7
+  },
+  "text": {
+    "pan": {
+      "tp": 150,
+      "fp": 1,
+      "fn": 0,
+      "tn": 149,
+      "precision": 0.9934,
+      "recall": 1.0,
+      "f1": 0.9967
+    },
+    "track": {
+      "tp": 150,
+      "fp": 0,
+      "fn": 0,
+      "tn": 150,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "cvv": {
+      "tp": 150,
+      "fp": 0,
+      "fn": 0,
+      "tn": 150,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "ssn": {
+      "tp": 150,
+      "fp": 0,
+      "fn": 0,
+      "tn": 150,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "cnic": {
+      "tp": 150,
+      "fp": 0,
+      "fn": 0,
+      "tn": 150,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "mykad": {
+      "tp": 150,
+      "fp": 0,
+      "fn": 0,
+      "tn": 150,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "iban": {
+      "tp": 150,
+      "fp": 2,
+      "fn": 0,
+      "tn": 148,
+      "precision": 0.9868,
+      "recall": 1.0,
+      "f1": 0.9934
+    },
+    "mrz": {
+      "tp": 150,
+      "fp": 0,
+      "fn": 0,
+      "tn": 150,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "credentials": {
+      "tp": 147,
+      "fp": 0,
+      "fn": 3,
+      "tn": 150,
+      "precision": 1.0,
+      "recall": 0.98,
+      "f1": 0.9899
+    },
+    "source_code": {
+      "tp": 150,
+      "fp": 0,
+      "fn": 0,
+      "tn": 150,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "payroll": {
+      "tp": 150,
+      "fp": 0,
+      "fn": 0,
+      "tn": 150,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "customer_records": {
+      "tp": 150,
+      "fp": 0,
+      "fn": 0,
+      "tn": 150,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    }
+  },
+  "python_engine_ms_per_doc": 0.013,
+  "server_rss_mb": 21.1,
+  "ocr_pdf": {
+    "image_ocr": {
+      "classes": {
+        "pan": {
+          "tp": 10,
+          "fp": 0,
+          "fn": 0,
+          "tn": 10,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "cnic": {
+          "tp": 10,
+          "fp": 0,
+          "fn": 0,
+          "tn": 10,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "ssn": {
+          "tp": 10,
+          "fp": 0,
+          "fn": 0,
+          "tn": 10,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "iban": {
+          "tp": 10,
+          "fp": 0,
+          "fn": 0,
+          "tn": 10,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        }
+      },
+      "median_ms": 110.6,
+      "docs": 80
+    },
+    "pdf_text": {
+      "classes": {
+        "pan": {
+          "tp": 10,
+          "fp": 0,
+          "fn": 0,
+          "tn": 10,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "cnic": {
+          "tp": 10,
+          "fp": 0,
+          "fn": 0,
+          "tn": 10,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "ssn": {
+          "tp": 10,
+          "fp": 0,
+          "fn": 0,
+          "tn": 10,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        },
+        "iban": {
+          "tp": 10,
+          "fp": 0,
+          "fn": 0,
+          "tn": 10,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0
+        }
+      },
+      "median_ms": 10.7,
+      "docs": 80
+    }
+  },
+  "agent": {
+    "docs": 3600,
+    "docs_with_hits": 1951,
+    "total_s": 0.61,
+    "ms_per_doc": 0.17,
+    "peak_rss_mb": 36.8,
+    "one_mb_doc_ms": 1219.3
+  },
+  "ml_baseline": {
+    "source_code": {
+      "rules_f1": 1.0,
+      "ml_f1": 1.0,
+      "test_docs": 120
+    },
+    "payroll": {
+      "rules_f1": 1.0,
+      "ml_f1": 1.0,
+      "test_docs": 120
+    },
+    "customer_records": {
+      "rules_f1": 1.0,
+      "ml_f1": 1.0,
+      "test_docs": 120
+    }
+  }
+}

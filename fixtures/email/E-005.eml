@@ -1,0 +1,27 @@
+From: erin@acme.example
+To: buyer@prospect.example
+Subject: price list
+Message-ID: <E-005@acme.example>
+Date: Fri, 20 Nov 2026 10:20:00 +0000
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="===============9171280126070055376=="
+
+--===============9171280126070055376==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Password in a separate mail.
+
+--===============9171280126070055376==
+Content-Type: application/zip
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="pricelist.zip"
+MIME-Version: 1.0
+
+UEsDBBQAAAAIAABQdF3l6KJcCAAAAAYAAAAOAAAAcHJpY2VsaXN0Lnhsc3grTk0uSi0BAFBLAwQU
+AAAACAAAUHRdhqYQNgcAAAAFAAAACgAAAHJlYWRtZS50eHTLSM3JyQcAUEsBAhQDFAAAAAgAAFB0
+XeXoolwIAAAABgAAAA4AAAAAAAAAAAAAAIABAAAAAHByaWNlbGlzdC54bHN4UEsBAhQDFAAAAAgA
+AFB0XYamEDYHAAAABQAAAAoAAAAAAAAAAAAAAIABNAAAAHJlYWRtZS50eHRQSwUGAAAAAAIAAgB0
+AAAAYwAAAAAA
+
+--===============9171280126070055376==--

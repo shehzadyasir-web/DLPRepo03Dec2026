@@ -1,0 +1,33 @@
+{
+  "10.0.0.21": {
+    "user": "alice@acme.example",
+    "groups": [
+      "finance"
+    ]
+  },
+  "10.0.0.23": {
+    "user": "bob@acme.example",
+    "groups": [
+      "engineering"
+    ]
+  },
+  "10.0.0.31": {
+    "user": "carol@acme.example",
+    "groups": [
+      "hr",
+      "hr-payroll"
+    ]
+  },
+  "10.0.0.44": {
+    "user": "dave@acme.example",
+    "groups": [
+      "contractors"
+    ]
+  },
+  "10.0.0.52": {
+    "user": "erin@acme.example",
+    "groups": [
+      "sales"
+    ]
+  }
+}

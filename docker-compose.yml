@@ -1,0 +1,38 @@
+# Single-VM deployment for any cloud VM (EC2, Azure VM, GCE, Alibaba ECS, OCI, DigitalOcean) or on-premises.
+#   cp deploy/compose.env.example .env   # then fill in secrets
+#   docker compose up -d                  # console on https://<host> via your reverse proxy / LB -> :8080
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: dlp
+      POSTGRES_DB: dlp
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dlp -d dlp"]
+      interval: 5s
+      retries: 20
+    networks: [backend]
+  app:
+    build: .
+    image: ${DLP_IMAGE:-dlp:local}
+    restart: unless-stopped
+    depends_on:
+      db: {condition: service_healthy}
+    env_file: .env
+    environment:
+      DLP_DATABASE_URL: postgresql://dlp:${POSTGRES_PASSWORD}@db:5432/dlp
+    ports: ["127.0.0.1:8080:8080"]          # publish only to localhost; put a TLS reverse proxy in front
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ./config/users.yaml:/app/config/users.yaml:ro
+    networks: [backend]
+volumes:
+  pgdata: {}
+networks:
+  backend: {}

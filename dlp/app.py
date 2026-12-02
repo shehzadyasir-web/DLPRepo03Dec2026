@@ -1,0 +1,1000 @@
+"""Flask API + web console. Configuration: environment variables, see dlp/config.py.
+
+`create_app()` with no arguments reads everything from the environment (the container / cloud path).
+The keyword arguments override individual settings and exist for tests and local runs.
+"""
+from __future__ import annotations
+
+import base64
+import datetime as dt
+import json
+import logging
+import os
+import sys
+import time
+from functools import wraps
+from pathlib import Path
+from urllib.parse import urlparse
+
+from flask import Flask, Response, g, jsonify, request, send_from_directory, stream_with_context
+from werkzeug.middleware.proxy_fix import ProxyFix
+
+from .accounts import AccountService, AuthError, SessionPolicy
+from .auth import Authenticator, OidcVerifier
+from .config import Settings
+from .db import Database
+from .device_tls import check_request
+from .models import Channel
+from .notify import Notifier
+from .agents import AgentService, summarize as agent_summary
+from .pci import PciCompliance, run_maintenance
+from . import rmit
+from .policy import PolicyError
+from .idfile import apply_to_accounts, load_identity_files
+from .rbac import Directory, Principal
+from .reports import ReportError, ReportParams, Reports
+from .service import DlpService, Forbidden, LifecycleError
+from .store import AUDIT_ORIGIN, STATUSES, Store, load_key
+
+ROOT = Path(__file__).resolve().parents[1]
+WEB = Path(__file__).resolve().parent / "web"
+SYSTEM = Principal("system:fixture-loader", ["ingest_service"])
+log = logging.getLogger("dlp.http")
+
+
+class _JsonFormatter(logging.Formatter):
+    def format(self, r: logging.LogRecord) -> str:
+        d = {"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(r.created)), "level": r.levelname,
+             "logger": r.name, "msg": r.getMessage()}
+        d.update(getattr(r, "fields", {}))
+        return json.dumps(d)
+
+
+def _setup_logging(fmt: str) -> None:
+    root = logging.getLogger("dlp")
+    if root.handlers:
+        return
+    h = logging.StreamHandler(sys.stdout)
+    h.setFormatter(_JsonFormatter() if fmt == "json" else logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
+    root.addHandler(h)
+    root.setLevel(logging.INFO)
+    root.propagate = False
+
+
+def create_app(database_url: str | None = None, users_file: str | Path | None = None,
+               data_dir: str | Path | None = None, dev_mode: bool | None = None,
+               settings: Settings | None = None, oidc_fetch=None, notifier=None) -> Flask:
+    cfg = settings or Settings.from_env()
+    if data_dir is not None:
+        cfg.data_dir = Path(data_dir)
+    if database_url is not None:
+        cfg.database_url = database_url
+    if users_file is not None:
+        cfg.users_file = Path(users_file)
+    if dev_mode is not None:
+        cfg.dev_mode = dev_mode
+    cfg.validate()
+    device_tls = os.environ.get("DLP_DEVICE_MTLS", "off")
+    if device_tls not in ("off", "pilot", "required"):
+        raise ValueError("DLP_DEVICE_MTLS must be off, pilot or required")
+    pilot_groups = set(filter(None, (s.strip() for s in os.environ.get("DLP_DEVICE_MTLS_GROUPS", "").split(","))))
+    if device_tls == "pilot" and not pilot_groups:
+        raise ValueError("DLP_DEVICE_MTLS_GROUPS required for pilot mode")
+    _setup_logging(cfg.log_format)
+
+    app = Flask(__name__, static_folder=None)
+    if cfg.proxy_hops:
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=cfg.proxy_hops, x_proto=cfg.proxy_hops, x_host=cfg.proxy_hops)
+    url = cfg.database_url
+    if not url:
+        cfg.data_dir.mkdir(parents=True, exist_ok=True)
+        url = f"sqlite:///{cfg.data_dir / 'dlp.sqlite3'}"
+    db = Database(url)
+    keys = cfg.evidence_keys or [load_key(cfg.data_dir)]
+    store = Store(db, keys)
+    json_dir = cfg.directory_file or (ROOT / "fixtures" / "identity" / "directory.json")
+    ident = load_identity_files(json_dir, cfg.scim_file, cfg.directory_role_map)
+    svc = DlpService(store, ROOT / "policies", ROOT / "fixtures", identity=ident)
+    svc.bootstrap_policy(ROOT / "policies" / "default.yaml")
+    directory = Directory.from_file(cfg.users_file) if cfg.users_file and Path(cfg.users_file).exists() else None
+    oidc = OidcVerifier(cfg.oidc, fetch=oidc_fetch) if cfg.oidc else None
+    accounts = AccountService(store, SessionPolicy(cfg.session_idle_minutes, cfg.session_max_hours)) \
+        if cfg.local_accounts else None
+    authn = Authenticator(directory, oidc, accounts, cfg.allow_static_human_tokens)
+    dev = cfg.dev_mode
+    data_dir = cfg.data_dir
+    pci = PciCompliance(store, svc, cfg, accounts, directory)
+    agents = AgentService(store, cfg.data_dir, cfg.production, svc.policy_service)
+    authn.device = agents.authenticate_device
+    agents.pilot_lookup = svc.pilot_policy_for          # pilot policies per device group
+    # SIEM / webhook / e-mail alerts (dlp/notify.py); off unless configured by environment variables
+    notify = notifier if notifier is not None else Notifier.from_env()
+    if notify.enabled:
+        svc.notifier = notify
+        store.on_audit = notify.audit
+    app.config.update(SVC=svc, STORE=store, DIRECTORY=directory, DEV=dev, DB=db, SETTINGS=cfg, AUTHN=authn,
+                      ACCOUNTS=accounts, PCI=pci, AGENTS=agents, NOTIFIER=notify)
+    # PCI DSS 10.2.1.6: start of the audit-logging subsystem is itself logged
+    store.audit("system", "system.start", None, production=cfg.production, require_mfa=cfg.require_mfa,
+                idle_minutes=cfg.session_idle_minutes, policy_version=(store.active_policy() or {}).get("version"))
+
+    csp_connect = "'self'"
+    if oidc:
+        try:
+            u = urlparse(oidc.browser_config()["token_endpoint"])
+            csp_connect += f" {u.scheme}://{u.netloc}"
+        except Exception as e:  # noqa: BLE001 - IdP unreachable at boot: API still works, SSO button retries
+            log.warning("OIDC discovery failed at startup: %s", e)
+
+    # ------------------------------------------------------------------ security plumbing
+    @app.before_request
+    def _t0():
+        g.t0 = time.perf_counter()
+        # PCI DSS 10.2.2: origination of every audited event
+        AUDIT_ORIGIN.set({"ip": request.remote_addr, "ua": (request.user_agent.string or "")[:200]})
+
+    @app.after_request
+    def headers(resp):
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["X-Frame-Options"] = "DENY"
+        resp.headers["Referrer-Policy"] = "no-referrer"
+        resp.headers["Content-Security-Policy"] = (f"default-src 'self'; script-src 'self'; style-src 'self'; "
+                                                   f"img-src 'self' data:; connect-src {csp_connect}; "
+                                                   f"frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        if cfg.hsts:
+            resp.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        if request.path.startswith("/api/"):
+            resp.headers["Cache-Control"] = "no-store"
+        if request.path not in ("/healthz", "/readyz"):
+            p = g.get("principal")
+            log.info("request", extra={"fields": {
+                "method": request.method, "path": request.path, "status": resp.status_code,
+                "ms": round((time.perf_counter() - g.get("t0", time.perf_counter())) * 1000, 1),
+                "user": p.username if p else None, "ip": request.remote_addr}})
+        return resp
+
+    # ------------------------------------------------------------------ probes (unauthenticated, no details)
+    @app.get("/healthz")
+    def healthz():
+        return jsonify(status="ok")
+
+    @app.get("/readyz")
+    def readyz():
+        try:
+            db.execute("SELECT 1 AS ok")
+            pol, _ = svc.policy_service.current()
+            if pol is None:
+                raise RuntimeError("no policy")
+        except Exception as e:  # noqa: BLE001
+            log.warning("not ready: %s", e)
+            return jsonify(status="unavailable"), 503
+        return jsonify(status="ready")
+
+    @app.errorhandler(AuthError)
+    def _auth_error(e):
+        return jsonify(error=str(e)), e.status
+
+    # ------------------------------------------------------------------ console sign-in with MFA (local accounts)
+    def need_accounts():
+        if not accounts:
+            raise AuthError("local accounts are disabled; use single sign-on", 404)
+
+    @app.post("/api/auth/login")
+    def auth_login():
+        need_accounts()
+        b = body()
+        return jsonify(accounts.login(str(b.get("username", "")), str(b.get("password", "")),
+                                      b.get("new_password"), request.remote_addr))
+
+    @app.post("/api/auth/mfa/enroll/start")
+    def auth_enroll_start():
+        need_accounts()
+        return jsonify(accounts.enroll_start(bearer()))
+
+    @app.post("/api/auth/mfa/enroll/finish")
+    def auth_enroll_finish():
+        need_accounts()
+        return jsonify(accounts.enroll_finish(bearer(), str(body().get("code", "")), request.remote_addr))
+
+    @app.post("/api/auth/mfa/verify")
+    def auth_verify():
+        need_accounts()
+        b = body()
+        return jsonify(accounts.verify(bearer(), b.get("code"), b.get("recovery_code"), request.remote_addr))
+
+    @app.post("/api/auth/step-up")
+    def auth_step_up():
+        need_accounts()
+        b = body()
+        accounts.step_up(bearer(), b.get("code"), b.get("recovery_code"), request.remote_addr)
+        return jsonify(status="ok", valid_seconds=cfg.step_up_seconds)
+
+    @app.post("/api/auth/logout")
+    def auth_logout():
+        if accounts:
+            accounts.logout(bearer() or "")
+        return jsonify(status="ok")
+
+    @app.post("/api/auth/password")
+    def auth_password():
+        need_accounts()
+        b = body()
+        accounts.change_password(bearer(), str(b.get("current", "")), str(b.get("new", "")))
+        return jsonify(status="ok")
+
+    @app.get("/api/auth/config")
+    def auth_config():
+        out = {"static_tokens": directory is not None and cfg.allow_static_human_tokens, "oidc": None,
+               "local_accounts": accounts is not None, "require_mfa": cfg.require_mfa}
+        if oidc:
+            try:
+                out["oidc"] = oidc.browser_config()
+            except Exception:  # noqa: BLE001
+                return jsonify(error="identity provider unavailable", static_tokens=out["static_tokens"]), 503
+        return jsonify(out)
+
+    def deny(code: int, msg: str, perm: str | None = None):
+        who = g.get("principal").username if g.get("principal") else "anonymous"
+        store.audit(who, "access.denied", request.path, method=request.method, status=code, perm=perm,
+                    ip=request.remote_addr)
+        return jsonify(error=msg), code
+
+    def bearer() -> str | None:
+        hdr = request.headers.get("Authorization", "")
+        return hdr[7:] if hdr.startswith("Bearer ") else None
+
+    def needs_step_up(p: Principal) -> bool:
+        if p.auth_method == "static":          # only reachable when static human tokens are allowed (dev)
+            return False
+        return p.mfa_at is None or time.time() - p.mfa_at > cfg.step_up_seconds
+
+    def auth(perm: str | None = None, step_up: bool = False):
+        """step_up=True: the action also needs an MFA proof younger than DLP_STEP_UP_SECONDS."""
+        def deco(fn):
+            @wraps(fn)
+            def wrapper(*a, **kw):
+                p = authn.authenticate(bearer())
+                g.principal = p
+                if p is None:
+                    return deny(401, "authentication required")
+                device = getattr(p, "agent", None)
+                device_route = request.path.startswith("/api/agent/") or request.path == "/api/ingest/endpoint"
+                if device_tls == "required" and device_route and device is None:
+                    return deny(403, "enrolled device certificate required")
+                if device and (device_tls == "required" or
+                               (device_tls == "pilot" and device.get("device_group") in pilot_groups)):
+                    if not check_request(request, device, db):
+                        return deny(403, "device identity or request freshness check failed")
+                if perm and not p.can(perm):
+                    return deny(403, f"missing permission {perm}", perm)
+                if step_up and needs_step_up(p):
+                    store.audit(p.username, "access.step_up_required", request.path, method=request.method)
+                    return jsonify(error="step_up_required", method="sso" if p.auth_method == "sso" else "totp",
+                                   max_age_seconds=cfg.step_up_seconds), 401
+                return fn(*a, **kw)
+            return wrapper
+        return deco
+
+    def visible(inc: dict | None) -> bool:
+        return inc is not None and g.principal.can_see_channel(inc["channel"])
+
+    @app.errorhandler(Forbidden)
+    def _forbidden(e):
+        return deny(403, str(e))
+
+    reports = Reports(store)
+    app.config["REPORTS"] = reports
+
+    @app.errorhandler(LifecycleError)
+    @app.errorhandler(ReportError)
+    @app.errorhandler(PolicyError)
+    @app.errorhandler(ValueError)
+    def _bad(e):
+        return jsonify(error=str(e)), 400
+
+    def body() -> dict:
+        return request.get_json(silent=True) or {}
+
+    # ------------------------------------------------------------------ dashboard
+    @app.get("/")
+    def index():
+        return send_from_directory(WEB, "index.html")
+
+    @app.get("/favicon.ico")
+    def favicon():
+        return "", 204
+
+    @app.get("/static/<path:name>")
+    def static_files(name):
+        return send_from_directory(WEB, name)
+
+    # ------------------------------------------------------------------ identity
+    @app.post("/api/auth/recovery-codes")
+    @auth(step_up=True)
+    def auth_recovery_codes():
+        need_accounts()
+        return jsonify(recovery_codes=accounts.regenerate_recovery(bearer()))
+
+    # ------------------------------------------------------------------ user administration (admin, step-up)
+    @app.get("/api/admin/users")
+    @auth("user.manage")
+    def users_list():
+        need_accounts()
+        return jsonify(users=accounts.list_users())
+
+    @app.post("/api/admin/users")
+    @auth("user.manage", step_up=True)
+    def users_create():
+        need_accounts()
+        b = body()
+        pw = accounts.create_user(b.get("username", ""), b.get("roles") or [], b.get("channels") or [],
+                                  g.principal.username)
+        return jsonify(username=b.get("username", "").strip().lower(), temporary_password=pw,
+                       note="share out-of-band; the user must change it and enroll MFA at first sign-in"), 201
+
+    @app.post("/api/admin/users/<username>/<action>")
+    @auth("user.manage", step_up=True)
+    def users_action(username, action):
+        need_accounts()
+        if username.lower() == g.principal.username.lower() and action in ("disable", "reset-mfa"):
+            raise ValueError("you cannot disable or reset MFA on your own account")
+        who = g.principal.username
+        if action == "reset-mfa":
+            accounts.admin_reset_mfa(username, who)
+        elif action == "unlock":
+            accounts.admin_unlock(username, who)
+        elif action in ("disable", "enable"):
+            accounts.admin_set_disabled(username, action == "disable", who)
+        elif action == "reset-password":
+            return jsonify(temporary_password=accounts.admin_reset_password(username, who))
+        else:
+            raise ValueError("unknown action")
+        return jsonify(status="ok")
+
+    # PCI DSS 7.2.4: periodic access review (status for the Users tab + record a completed review)
+    @app.get("/api/admin/access-review")
+    @auth("user.manage")
+    def access_review_status():
+        need_accounts()
+        return jsonify(accounts.access_review_status())
+
+    @app.post("/api/admin/access-review")
+    @auth("user.manage", step_up=True)
+    def access_review_record():
+        need_accounts()
+        return jsonify(accounts.record_access_review(g.principal.username, str(body().get("note", ""))))
+
+    @app.get("/api/directory")
+    @auth("user.manage")
+    def directory_file():
+        """Users/groups loaded from a JSON/SCIM file. Not live directory sync."""
+        return jsonify(svc.identity.to_api())
+
+    @app.post("/api/directory/apply")
+    @auth("user.manage", step_up=True)
+    def directory_apply():
+        """Copy mapped DLP roles onto matching existing console accounts. File source only."""
+        need_accounts()
+        return jsonify(apply_to_accounts(svc.identity, accounts, g.principal.username,
+                                         str(body().get("reason", ""))))
+
+    @app.post("/api/admin/maintenance")
+    @auth("user.manage", step_up=True)
+    def maintenance():
+        out = run_maintenance(store, accounts, svc)
+        store.audit(g.principal.username, "maintenance.run", None, **{k: len(v) if isinstance(v, list) else v
+                                                                       for k, v in out.items()})
+        return jsonify(out)
+
+    @app.get("/api/me")
+    @auth()
+    def me():
+        p = g.principal
+        return jsonify(username=p.username, roles=p.roles, channels=p.channels or [c.value for c in Channel],
+                       permissions=sorted(p.perms), simulated_enforcement=True, dev_mode=dev,
+                       auth_method=p.auth_method, mfa=p.auth_method in ("local-mfa", "sso"),
+                       step_up_seconds=cfg.step_up_seconds)
+
+    # ------------------------------------------------------------------ incidents
+    @app.get("/api/incidents")
+    @auth("incident.read")
+    def incidents():
+        a = request.args
+        chans = [c for c in a.get("channel", "").split(",") if c] or None
+        allowed = g.principal.channels or None
+        res = store.list_incidents(chans, a.get("severity") or None, a.get("status") or None,
+                                   a.get("assignee") or None, a.get("q") or None, allowed,
+                                   int(a["cursor"]) if a.get("cursor") else None, int(a.get("limit", 50)),
+                                   a.get("outcome") or None)
+        return jsonify(res)
+
+    @app.get("/api/incidents/<iid>")
+    @auth("incident.read")
+    def incident(iid):
+        inc = store.get(iid)
+        if not visible(inc):
+            return deny(404, "not found")       # 404, not 403: don't reveal existence across channel scopes
+        return jsonify(inc)
+
+    @app.post("/api/incidents/<iid>/assign")
+    @auth("incident.update")
+    def assign(iid):
+        if not visible(store.get(iid)):
+            return deny(404, "not found")
+        who = body().get("assignee", "")
+        store.update(iid, assignee=who)
+        store.audit(g.principal.username, "incident.assign", iid, assignee=who)
+        return jsonify(store.get(iid))
+
+    @app.post("/api/incidents/<iid>/status")
+    @auth("incident.update")
+    def status(iid):
+        if not visible(store.get(iid)):
+            return deny(404, "not found")
+        b = body()
+        if b.get("status") not in STATUSES:
+            raise ValueError(f"status must be one of {STATUSES}")
+        if b["status"] in ("resolved", "false_positive", "accepted_risk") and not b.get("resolution"):
+            raise ValueError("a resolution note is required to close an incident")
+        store.update(iid, status=b["status"], resolution=b.get("resolution"))
+        store.audit(g.principal.username, "incident.status", iid, status=b["status"], resolution=b.get("resolution"))
+        return jsonify(store.get(iid))
+
+    @app.post("/api/incidents/<iid>/checklist")
+    @auth("incident.update")
+    def checklist(iid):
+        if not visible(store.get(iid)):
+            return deny(404, "not found")
+        b = body()
+        store.set_checklist(iid, int(b.get("index", -1)), bool(b.get("done")), b.get("note"), g.principal.username)
+        return jsonify(store.get(iid))
+
+    @app.post("/api/incidents/<iid>/comments")
+    @auth("incident.update")
+    def comment(iid):
+        if not visible(store.get(iid)):
+            return deny(404, "not found")
+        text = (body().get("body") or "").strip()
+        if not text:
+            raise ValueError("comment body required")
+        store.comment(iid, g.principal.username, text[:4000])
+        store.audit(g.principal.username, "incident.comment", iid)
+        return jsonify(store.get(iid))
+
+    @app.post("/api/incidents/<iid>/reveal")
+    @auth("evidence.reveal", step_up=True)
+    def reveal(iid):
+        if not visible(store.get(iid)):
+            return deny(404, "not found")
+        reason = (body().get("reason") or "").strip()
+        if len(reason) < 10:
+            raise ValueError("a justification of at least 10 characters is required to reveal evidence")
+        ev = store.reveal(iid)
+        store.audit(g.principal.username, "evidence.reveal", iid, reason=reason)
+        return jsonify(evidence=ev)
+
+    @app.post("/api/incidents/<iid>/content")
+    @auth("evidence.content", step_up=True)
+    def incident_content(iid):
+        if not visible(store.get(iid)):
+            return deny(404, "not found")
+        reason = (body().get("reason") or "").strip()
+        if len(reason) < 10:
+            raise ValueError("a justification of at least 10 characters is required to view captured content")
+        parts = store.read_content(iid)
+        store.audit(g.principal.username, "evidence.content_view", iid, reason=reason, found=parts is not None)
+        if parts is None:
+            return deny(404, "no captured content (capture disabled for this incident, or expired)")
+        return jsonify(parts=parts, info=store.content_info(iid))
+
+    @app.get("/api/stats")
+    @auth("incident.read")
+    def stats():
+        return jsonify(store.stats(g.principal.channels or None))
+
+    @app.get("/api/overview")
+    @auth("incident.read")
+    def overview():
+        """Home page: incident trend and backlog, plus agents, PCI DSS, integrations and security events for roles
+        that may see them (each part only with its own permission)."""
+        p = g.principal
+        out = store.overview(p.channels or None)
+        if p.can("agent.manage"):
+            out["agents"] = agent_summary(agents.list())
+        if p.can("compliance.read"):
+            r = pci.report(p.channels or None)
+            out["pci"] = {"summary": r["summary"], "controls": len(r["controls"])}
+        if p.can("connector.manage"):
+            out["integrations"] = notify.status() if notify.enabled else None
+        if p.can("audit.read"):
+            since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=24)).isoformat(timespec="seconds")
+            ev = [e for e in store.audit_entries(500) if str(e["ts"]) >= since
+                  and e["action"] in ("access.denied", "agent.tamper", "auth.login_failed", "evidence.reveal",
+                                      "evidence.content_view", "policy.activate", "policy.pilot_start")]
+            out["security_24h"] = {"total": len(ev), "by_action": {a: sum(1 for e in ev if e["action"] == a)
+                                                                   for a in sorted({e["action"] for e in ev})}}
+        return jsonify(out)
+
+    def coverage_chips() -> dict:
+        """First-class Health chips: fail-open misses, unsigned builds, policy-stale, USB post-write."""
+        from .connectors.endpoint import CONTENT_EVENTS
+        fail_types = {"inspection_missed", "host_timeout", "fail_open"}
+        reported = bool(fail_types & CONTENT_EVENTS)
+        miss_n = 0
+        if reported:
+            rows = store.db.execute(
+                f"SELECT COUNT(*) AS n FROM incidents WHERE event_type IN ({','.join('?' * len(fail_types))})",
+                list(fail_types))
+            miss_n = int(rows[0]["n"]) if rows else 0
+        fleet = agents.list()
+        act = [a for a in fleet if a.get("status") == "active"]
+        return {
+            "fail_open_misses": {
+                "reported": reported, "count": miss_n,
+                "note": ("Browser (15 s) and clipguard (10 s) fail-open misses are not yet posted to the "
+                         "server. This chip lights up when that inbox event lands.") if not reported else
+                f"{miss_n} inspection miss(es) reported by the endpoint.",
+            },
+            "unsigned_binaries": {
+                "warning": True, "per_agent": False,
+                "note": "Agent and clipguard builds are unsigned. Heartbeats do not carry Authenticode "
+                        "status, so this is a fleet-level warning (FEATURE-MATRIX blocked item 1: code-signing "
+                        "certificate). WDAC DefaultWindows would block the executables.",
+            },
+            "policy_stale_agents": sum(1 for a in act if a.get("policy_stale")),
+            "usb": {
+                "enforcement": "removed_after_write",
+                "note": "USB copies reach the stick first; the agent removes them afterwards. Pre-write "
+                        "block needs a Microsoft-signed minifilter (blocked).",
+            },
+        }
+
+    @app.post("/api/incidents/bulk")
+    @auth("incident.update")
+    def incidents_bulk():
+        """Assign or change the status of up to 200 incidents at once; each one is checked and audited as if it
+        were changed on its own, plus one summary audit entry."""
+        b = body()
+        ids = [str(x) for x in (b.get("ids") or [])][:200]
+        action = b.get("action")
+        if not ids or action not in ("assign", "status"):
+            raise ValueError("give ids (1-200) and action assign|status")
+        if action == "status":
+            if b.get("status") not in STATUSES:
+                raise ValueError(f"status must be one of {STATUSES}")
+            if b["status"] in ("resolved", "false_positive", "accepted_risk") and not b.get("resolution"):
+                raise ValueError("a resolution note is required to close incidents")
+        done, skipped = [], []
+        for iid in ids:
+            if not visible(store.get(iid)):
+                skipped.append(iid)
+                continue
+            if action == "assign":
+                store.update(iid, assignee=b.get("assignee", ""))
+                store.audit(p_name(), "incident.assign", iid, assignee=b.get("assignee", ""), bulk=True)
+            else:
+                store.update(iid, status=b["status"], resolution=b.get("resolution"))
+                store.audit(p_name(), "incident.status", iid, status=b["status"], resolution=b.get("resolution"),
+                            bulk=True)
+            done.append(iid)
+        store.audit(p_name(), "incident.bulk", None, bulk_action=action, changed=len(done), skipped=len(skipped))
+        return jsonify(changed=done, skipped=skipped)
+
+    def p_name() -> str:
+        return g.principal.username
+
+    # ------------------------------------------------------------------ health / coverage
+    @app.get("/api/health")
+    @auth("incident.read")
+    def health():
+        h = svc.health()
+        h["database"] = {"dialect": db.dialect, "driver": db.driver}
+        h["integrations"] = notify.status() if notify.enabled else None
+        h["coverage"] = coverage_chips()
+        return jsonify(h)
+
+    @app.post("/api/admin/integrations/test")
+    @auth("connector.manage")
+    def integrations_test():
+        """Send a clearly marked test incident through every configured integration (SIEM, webhook, e-mail)."""
+        if not notify.enabled:
+            raise ValueError("no integration is configured (set DLP_SIEM_SYSLOG, DLP_WEBHOOK_URL or DLP_SMTP_HOST)")
+        now = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+        notify.incident({"id": "TEST-0000", "created_at": now, "event_ts": now, "channel": "endpoint",
+                         "event_type": "integration_test", "severity": "critical", "user": g.principal.username,
+                         "destination": "integration test", "rules": [{"id": "TEST", "name": "Integration test message"}],
+                         "desired_action": "alert", "effective_action": "alert", "mode": "monitor", "simulated": True,
+                         "outcome": "not_verified", "status": "open", "summary": {"findings": []}})
+        store.audit(g.principal.username, "integrations.test", None, **{k: v for k, v in notify.status().items()
+                                                                       if k in ("siem", "webhook", "email_recipients")})
+        return jsonify(status="queued", integrations=notify.status())
+
+    @app.get("/api/coverage")
+    @auth()
+    def coverage():
+        return jsonify({c.channel.value: {"connector": c.id, **c.capabilities} for c in svc.connectors.values()})
+
+    # ------------------------------------------------------------------ ingest
+    @app.post("/api/ingest/<channel>")
+    @auth("ingest")
+    def ingest(channel):
+        ch = Channel(channel)
+        if ch == Channel.EMAIL:
+            items = body().get("items", [])
+            raw = [{"envelope": i["envelope"], "message": base64.b64decode(i["message_b64"])} for i in items]
+        else:
+            raw = request.get_data(as_text=True)
+        dev = getattr(g.principal, "agent", None)
+        if dev:
+            # an enrolled device may only report endpoint events about itself; the server stamps identity
+            if ch != Channel.ENDPOINT:
+                return deny(403, "device credentials may only ingest endpoint events")
+            recs = []
+            for line in raw.splitlines():
+                if line.strip():
+                    r = json.loads(line)
+                    r["host"], r["device_group"], r["agent_id"] = dev["host"], dev["device_group"], dev["agent_id"]
+                    recs.append(json.dumps(r))
+            raw = "\n".join(recs)
+        return jsonify(svc.ingest(ch, raw, g.principal))
+
+    # ------------------------------------------------------------------ policy lifecycle
+    @app.get("/api/policy/versions")
+    @auth("policy.read")
+    def versions():
+        return jsonify(versions=store.policy_versions(), active=(store.active_policy() or {}).get("version"))
+
+    @app.get("/api/policy/active")
+    @auth("incident.read")
+    def active_summary():
+        pol, stale = svc.policy_service.current()
+        if pol is None:
+            return jsonify(error="no policy available", stale=True), 503
+        return jsonify(version=pol.version, name=pol.name, stale=stale,
+                       channels={c.value: vars(s) for c, s in pol.channels.items()},
+                       rules=[{"id": r.id, "name": r.name, "severity": r.severity.value, "action": r.action.value,
+                               "channels": [c.value for c in r.channels], "enabled": r.enabled}
+                              for r in pol.rules],
+                       exceptions=[{"id": e.id, "rule": e.rule, "owner": e.owner, "justification": e.justification,
+                                    "ticket": e.ticket, "starts": e.starts.isoformat(),
+                                    "expires": e.expires.isoformat()} for e in pol.exceptions])
+
+    @app.get("/api/policy/versions/<int:v>")
+    @auth("policy.read")
+    def version(v):
+        row = store.policy_version(v)
+        if not row:
+            return jsonify(error="not found"), 404
+        return jsonify({**row, "latest_test": store.latest_test(v)})
+
+    @app.post("/api/policy/drafts")
+    @auth("policy.draft")
+    def draft():
+        b = body()
+        return jsonify(version=svc.submit_draft(b.get("yaml", ""), g.principal, b.get("comment", ""))), 201
+
+    @app.post("/api/policy/versions/<int:v>/test")
+    @auth("policy.draft")
+    def test(v):
+        r = svc.test_version(v, g.principal)
+        r.pop("events", None)
+        return jsonify(r)
+
+    @app.post("/api/policy/test-sample")
+    @auth("policy.draft", step_up=True)
+    def test_sample():
+        """Classifier preview: paste text or a small synthetic file. Same engine as dry-run. Audited; no incident."""
+        b = body()
+        data = None
+        if b.get("file_b64"):
+            try:
+                data = base64.b64decode(b["file_b64"], validate=True)
+            except Exception as e:  # noqa: BLE001
+                raise ValueError("file_b64 is not valid base64") from e
+        return jsonify(svc.test_sample(g.principal, str(b.get("reason") or ""), b.get("text"),
+                                       b.get("filename"), data))
+
+    @app.post("/api/policy/versions/<int:v>/approve")
+    @auth("policy.approve", step_up=True)
+    def approve(v):
+        svc.approve(v, g.principal, body().get("comment", ""))
+        return jsonify(active=v)
+
+    @app.post("/api/policy/versions/<int:v>/pilot")
+    @auth("policy.approve", step_up=True)
+    def pilot_start(v):
+        b = body()
+        groups = b.get("groups") or []
+        if isinstance(groups, str):
+            groups = [x for x in groups.split(",")]
+        return jsonify(svc.start_pilot(v, groups, g.principal, str(b.get("reason", ""))))
+
+    @app.post("/api/policy/versions/<int:v>/end-pilot")
+    @auth("policy.approve", step_up=True)
+    def pilot_end(v):
+        svc.end_pilot(v, g.principal, str(body().get("reason", "")))
+        return jsonify(status="ended", version=v)
+
+    @app.post("/api/policy/channel-mode")
+    @auth("policy.draft")
+    def channel_mode():
+        b = body()
+        if b.get("mode") not in ("monitor", "enforce"):
+            raise ValueError("mode must be monitor|enforce")
+        v = svc.propose_channel_mode(Channel(b.get("channel")), b["mode"], g.principal, b.get("comment", ""))
+        return jsonify(version=v, next="test this version, then a policy_approver (not you) approves it"), 201
+
+    @app.post("/api/policy/rollback")
+    @auth("policy.approve", step_up=True)
+    def rollback():
+        b = body()
+        return jsonify(active=svc.rollback(int(b.get("to_version", 0)), g.principal, b.get("reason", "")))
+
+    @app.post("/api/policy/emergency-monitor")
+    @auth("policy.approve", step_up=True)
+    def emergency():
+        return jsonify(active=svc.emergency_monitor(g.principal, body().get("reason", "")))
+
+    # ------------------------------------------------------------------ reports
+    def report_params() -> ReportParams:
+        a = request.args
+        chans = [c for c in a.get("channel", "").split(",") if c] or None
+        return ReportParams.build(a.get("from"), a.get("to"), chans, g.principal.channels or None)
+
+    @app.get("/api/reports/summary")
+    @auth("report.read")
+    def report_summary():
+        return jsonify(reports.summary(report_params()))
+
+    def _fname(p: ReportParams, kind: str) -> str:
+        last = (p.end - __import__("datetime").timedelta(seconds=1)).date().isoformat()
+        return f"dlp-{kind}-{p.start.date().isoformat()}_to_{last}.csv"
+
+    @app.get("/api/reports/summary.csv")
+    @auth("report.export")
+    def report_summary_csv():
+        p = report_params()
+        body = reports.summary_csv(reports.summary(p))
+        store.audit(g.principal.username, "report.export", "summary.csv", start=p.start.isoformat(),
+                    end=p.end.isoformat(), channels=p.channels)
+        return Response(body, mimetype="text/csv",
+                        headers={"Content-Disposition": f'attachment; filename="{_fname(p, "summary")}"'})
+
+    @app.get("/api/reports/incidents.csv")
+    @auth("report.export")
+    def report_incidents_csv():
+        p = report_params()
+        store.audit(g.principal.username, "report.export", "incidents.csv", start=p.start.isoformat(),
+                    end=p.end.isoformat(), channels=p.channels)
+        return Response(stream_with_context(reports.incidents_csv(p)), mimetype="text/csv",
+                        headers={"Content-Disposition": f'attachment; filename="{_fname(p, "incidents")}"'})
+
+    # ------------------------------------------------------------------ audit
+    # ------------------------------------------------------------------ endpoint agents (docs/AGENT.md)
+    def device_ctx() -> dict | None:
+        return getattr(g.principal, "agent", None)
+
+    @app.post("/api/agent/enroll")
+    def agent_enroll():
+        """Unauthenticated by design: the enrollment token in the body is the credential (one-time/limited)."""
+        try:
+            return jsonify(agents.enroll(body(), request.remote_addr))
+        except ValueError as e:
+            return jsonify(error=str(e)), 403
+
+    @app.post("/api/agent/heartbeat")
+    @auth("ingest")
+    def agent_heartbeat():
+        if device_ctx() is None and cfg.agent_require_enrollment and \
+                (request.headers.get("User-Agent") or "").startswith("dlp-agent/"):
+            return deny(403, "this server requires enrolled agents (per-device credentials)")
+        return jsonify(agents.heartbeat(body(), g.principal.username, device_ctx()))
+
+    @app.get("/api/agent/policy")
+    @auth("ingest")
+    def agent_policy():
+        return jsonify(agents.policy_bundle(device_ctx()))
+
+    @app.get("/api/agent-enrollment-tokens")
+    @auth("agent.manage")
+    def enrollment_tokens():
+        return jsonify(items=agents.list_enrollment_tokens())
+
+    @app.post("/api/agent-enrollment-tokens")
+    @auth("agent.manage", step_up=True)
+    def enrollment_token_create():
+        b = body()
+        return jsonify(agents.create_enrollment_token(str(b.get("label", "")), b.get("device_group") or None,
+                                                      int(b.get("uses", 1)), int(b.get("days", 7)), g.principal.username))
+
+    @app.post("/api/agent-enrollment-tokens/<tid>/revoke")
+    @auth("agent.manage", step_up=True)
+    def enrollment_token_revoke(tid):
+        agents.revoke_enrollment_token(tid, g.principal.username)
+        return jsonify(status="revoked")
+
+    @app.post("/api/agents/<aid>/revoke")
+    @auth("agent.manage", step_up=True)
+    def agent_revoke(aid):
+        agents.revoke_device(aid, g.principal.username, str(body().get("reason", "")))
+        return jsonify(status="revoked")
+
+    @app.post("/api/agent-overrides")
+    @auth("agent.approve", step_up=True)
+    def agent_override():
+        b = body()
+        return jsonify(agents.issue_override(str(b.get("user", "")), int(b.get("minutes", 60)), str(b.get("reason", "")),
+                                             g.principal.username, b.get("host") or None))
+
+    # ---------------------------------------------------------------- signed agent updates
+    @app.get("/api/agent/update")
+    @auth("ingest")
+    def agent_update():
+        dev = device_ctx()
+        if not dev:
+            return jsonify(error="updates are delivered to enrolled devices only"), 403
+        return jsonify(agents.update_for(dev) or {})
+
+    @app.get("/api/agent/update/<int:serial>/<arch>")
+    @auth("ingest")
+    def agent_update_binary(serial, arch):
+        dev = device_ctx()
+        if not dev:
+            return jsonify(error="updates are delivered to enrolled devices only"), 403
+        p = agents.release_binary(serial, arch, dev)
+        return send_from_directory(p.parent, p.name, mimetype="application/octet-stream", max_age=0)
+
+    @app.get("/api/agent-releases")
+    @auth("agent.manage")
+    def agent_releases():
+        return jsonify(items=agents.list_releases())
+
+    @app.post("/api/agent-releases/<int:serial>/promote")
+    @auth("agent.approve", step_up=True)
+    def agent_release_promote(serial):
+        return jsonify(agents.promote_release(serial, g.principal.username))
+
+    @app.post("/api/agent-releases/<int:serial>/rollback")
+    @auth("agent.approve", step_up=True)
+    def agent_release_rollback(serial):
+        b = body()
+        return jsonify(agents.rollback_release(serial, g.principal.username, str(b.get("ring", "broad")),
+                                               str(b.get("notes", ""))))
+
+    @app.post("/api/agents/<aid>/ring")
+    @auth("agent.manage", step_up=True)
+    def agent_ring(aid):
+        agents.set_ring(aid, str(body().get("ring", "")), g.principal.username)
+        return jsonify(status="ok")
+
+    @app.post("/api/agent/outcome")
+    @auth("ingest")
+    def agent_outcome():
+        """The enforcement point reports what actually happened to the transfer (store.OUTCOMES)."""
+        b = body()
+        inc = store.get(str(b.get("incident", "")))
+        if not inc or inc["channel"] != "endpoint":
+            return deny(404, "not found")
+        host = (device_ctx() or {}).get("host")        # set for per-device credentials (enrollment)
+        if host and str((inc["summary"] or {}).get("host", "")).upper() != host.upper():
+            return deny(403, "incident belongs to another device")
+        just = b.get("justification")
+        just_s = str(just).strip() if just else None
+        return jsonify(store.set_outcome(inc["id"], str(b.get("outcome", "")), b.get("detail"), g.principal.username,
+                                         just_s or None))
+
+    @app.get("/api/agents")
+    @auth("agent.manage")
+    def agent_list():
+        agents.check_stale()
+        items = agents.list()
+        return jsonify(items=items, summary=agent_summary(items))
+
+    @app.post("/api/agents/<aid>/requests")
+    @auth("agent.manage", step_up=True)
+    def agent_request(aid):
+        b = body()
+        return jsonify(agents.request(aid, str(b.get("action", "")), str(b.get("reason", "")), g.principal.username))
+
+    @app.post("/api/agent-requests/<rid>/decision")
+    @auth("agent.approve", step_up=True)
+    def agent_decision(rid):
+        return jsonify(agents.decide(rid, g.principal.username, bool(body().get("approve"))))
+
+    @app.get("/api/compliance/pci")
+    @auth("compliance.read")
+    def compliance_pci():
+        return jsonify(pci.report(g.principal.channels or None))
+
+    @app.get("/api/compliance/rmit")
+    @auth("compliance.read")
+    def compliance_rmit():
+        return jsonify(rmit.report(svc, g.principal.channels))
+
+    @app.get("/api/compliance/rmit.csv")
+    @auth("compliance.read")
+    def compliance_rmit_csv():
+        if not g.principal.can("report.export"):
+            return deny(403, "missing permission report.export", "report.export")
+        evidence = rmit.report(svc, g.principal.channels)
+        store.audit(g.principal.username, "report.export", "bnm-rmit-evidence.csv")
+        return Response(rmit.to_csv(evidence), mimetype="text/csv", headers={
+            "Content-Disposition": f'attachment; filename="bnm-rmit-evidence-{evidence["generated_at"][:10]}.csv"'})
+
+    @app.get("/api/compliance/pci.csv")
+    @auth("compliance.read")
+    def compliance_pci_csv():
+        if not g.principal.can("report.export"):
+            return deny(403, "missing permission report.export", "report.export")
+        rep = pci.report(g.principal.channels or None)
+        store.audit(g.principal.username, "report.export", "pci-evidence.csv")
+        return Response(pci.to_csv(rep), mimetype="text/csv", headers={
+            "Content-Disposition": f'attachment; filename="pci-dss-4.0.1-evidence-{rep["generated_at"][:10]}.csv"'})
+
+    @app.get("/api/audit")
+    @auth("audit.read")
+    def audit():
+        a = request.args
+        # PCI DSS 10.2.1.3: access to audit logs is itself logged
+        store.audit(g.principal.username, "audit.read", "/api/audit", action_filter=a.get("action"),
+                    cursor=a.get("cursor"))
+        return jsonify(entries=store.audit_entries(int(a.get("limit", 200)),
+                                                   int(a["cursor"]) if a.get("cursor") else None,
+                                                   a.get("action") or None))
+
+    @app.get("/api/audit/verify")
+    @auth("audit.read")
+    def verify():
+        ok, bad, n = store.verify_audit_chain()
+        return jsonify(ok=ok, first_bad_seq=bad, checked=n)
+
+    # ------------------------------------------------------------------ admin / simulation controls
+    @app.post("/api/admin/connectors/<channel>")
+    @auth("connector.manage")
+    def set_conn(channel):
+        b = body()
+        if b.get("available") and not dev and not (b.get("cause") and b.get("remediation")):
+            raise ValueError("record the cause and the remediation when restoring a control (PCI DSS 10.7.3)")
+        return jsonify(svc.set_connector_available(Channel(channel), bool(b.get("available")), g.principal,
+                                                   b.get("reason", ""), b.get("cause"), b.get("remediation")))
+
+    @app.post("/api/admin/policy-store")
+    @auth("connector.manage")
+    def set_policy_store():
+        svc.set_policy_store_available(bool(body().get("available")), g.principal)
+        return jsonify(svc.health()["policy_service"])
+
+    @app.post("/api/admin/retention/purge")
+    @auth("retention.purge", step_up=True)
+    def purge():
+        ids = store.purge_expired()
+        store.audit(g.principal.username, "retention.purge", None, purged=len(ids))
+        return jsonify(purged=ids)
+
+    # ------------------------------------------------------------------ dev helpers (loopback + dev mode only)
+    def dev_only():
+        return dev and request.remote_addr in ("127.0.0.1", "::1")
+
+    @app.get("/api/dev/users")
+    def dev_users():
+        if not dev_only():
+            return jsonify(error="not found"), 404
+        tok = data_dir / "dev_tokens.json"
+        data = json.loads(tok.read_text()) if tok.exists() else {}
+        return jsonify({k: v for k, v in data.items() if not k.startswith("_")})
+
+    @app.post("/api/dev/load-fixtures")
+    @auth("connector.manage")
+    def load_fixtures():
+        if not dev_only():
+            return jsonify(error="not found"), 404
+        out = {}
+        for ch, raw in svc.corpus():
+            r = svc.ingest(ch, raw, SYSTEM)
+            out[ch.value] = {k: r.get(k) for k in ("status", "events", "incidents", "duplicates", "allowed",
+                                                   "buffered")}
+        store.audit(g.principal.username, "dev.load_fixtures", None,
+                    **{k: len(v.get("incidents") or []) for k, v in out.items()})
+        return jsonify(out)
+
+    return app

@@ -1,0 +1,27 @@
+data/
+# build outputs and local test artefacts
+agent/dist/
+*.exe
+sbom.cdx.json
+# secrets and local keys must never be committed
+*.key
+dev_tokens.json
+.env
+compose.env
+secrets.env
+__pycache__/
+*.pyc
+.venv/
+config/users.yaml
+.pytest_cache/
+
+# backups, packed extensions, private keys, local databases
+backups/
+/dist/
+*.pem
+*.crx
+*.pfx
+*.p12
+*.sqlite3
+*.sqlite3-*
+graph_state.json

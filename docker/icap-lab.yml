@@ -1,0 +1,25 @@
+# Local ICAP lab: mock HTTP proxy + dlp/icap.py (REQMOD and RESPMOD).
+# Synthetic hosts only (lab.example). No live traffic. Monitor-only. Not a real proxy.
+#
+#   python -m dlp.cli icap-lab
+#   python -m dlp.cli icap-lab --serve
+#   docker compose -f docker/icap-lab.yml up --abort-on-container-exit
+#
+# Default policy stays monitor-only. Do not set DLP_ICAP_ENFORCE.
+name: dlp-icap-lab
+services:
+  icap-lab:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: ${DLP_IMAGE:-dlp:local}
+    command: ["icap-lab"]
+    environment:
+      DLP_ENV: development
+      DLP_DATABASE_URL: sqlite:////tmp/dlp-icap-lab.sqlite3
+      DLP_DATA_DIR: /tmp/dlp
+    network_mode: none
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]

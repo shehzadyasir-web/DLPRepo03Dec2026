@@ -1,0 +1,26 @@
+# ALB instance definition for the ACK ALB Ingress controller. Intranet by default (private console).
+apiVersion: alibabacloud.com/v1
+kind: AlbConfig
+metadata:
+  name: dlp-alb
+spec:
+  config:
+    name: dlp-alb
+    addressType: Intranet
+    zoneMappings:
+      - vSwitchId: ALIBABA_VSWITCH_ID_ZONE_A
+      - vSwitchId: ALIBABA_VSWITCH_ID_ZONE_B
+  listeners:
+    - port: 443
+      protocol: HTTPS
+---
+apiVersion: networking.k8s.io/v1
+kind: IngressClass
+metadata:
+  name: dlp-alb
+spec:
+  controller: ingress.k8s.alibabacloud/alb
+  parameters:
+    apiGroup: alibabacloud.com
+    kind: AlbConfig
+    name: dlp-alb

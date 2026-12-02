@@ -1,0 +1,26 @@
+# Google-managed certificate, health check on /readyz, Cloud Armor + IAP in front of the console.
+apiVersion: networking.gke.io/v1
+kind: ManagedCertificate
+metadata:
+  name: dlp-cert
+spec:
+  domains: [dlp.example.com]
+---
+apiVersion: cloud.google.com/v1
+kind: BackendConfig
+metadata:
+  name: dlp-backend
+spec:
+  healthCheck: {type: HTTP, requestPath: /readyz, port: 8080}
+  securityPolicy: {name: dlp-armor-policy}            # terraform: google_compute_security_policy
+  iap:
+    enabled: true
+    oauthclientCredentials: {secretName: dlp-iap-oauth}
+---
+apiVersion: networking.gke.io/v1beta1
+kind: FrontendConfig
+metadata:
+  name: dlp-frontend
+spec:
+  redirectToHttps: {enabled: true}
+  sslPolicy: dlp-tls12-modern

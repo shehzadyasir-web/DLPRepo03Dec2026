@@ -1,0 +1,34 @@
+# Non-secret settings (see dlp/config.py). Secrets (DB URL, evidence keys) come from the dlp-secrets Secret,
+# which each cloud overlay populates from its secret manager via External Secrets Operator.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dlp-config
+data:
+  DLP_ENV: production
+  DLP_LOG_FORMAT: json
+  DLP_TRUSTED_PROXY_HOPS: "1"
+  DLP_HSTS: "1"
+  DLP_MIGRATE_ON_START: "1"
+  DLP_USERS_FILE: /etc/dlp/users/users.yaml
+  # File directory (JSON + optional SCIM dump) for policy groups. Not live IdP/SCIM sync.
+  # DLP_DIRECTORY_FILE: /etc/dlp/directory.json
+  # DLP_SCIM_FILE: /etc/dlp/scim.json
+  # DLP_DIRECTORY_ROLE_MAP: '{"dlp-analysts":["analyst"]}'
+  WEB_CONCURRENCY: "2"
+  FORWARDED_ALLOW_IPS: "*"          # pods are only reachable through the ingress (see NetworkPolicy)
+  # MFA: every human sign-in needs a second factor (cannot be disabled in production).
+  DLP_REQUIRE_MFA: "1"
+  DLP_LOCAL_ACCOUNTS: "1"               # built-in console accounts: password + authenticator app (TOTP)
+  DLP_ALLOW_STATIC_HUMAN_TOKENS: "0"    # bearer tokens only for service accounts (ingest_service)
+  DLP_STEP_UP_SECONDS: "900"            # fresh MFA needed for evidence reveal, policy approval, user admin
+  DLP_SESSION_IDLE_MINUTES: "15"   # PCI DSS 8.2.8 (production refuses > 15)
+  DLP_SESSION_MAX_HOURS: "12"
+  # SSO (recommended). Fill in for your IdP, see docs/CLOUD.md:
+  DLP_OIDC_ISSUER: ""
+  DLP_OIDC_CLIENT_ID: ""
+  DLP_OIDC_ROLES_CLAIM: roles
+  DLP_OIDC_ROLE_MAP: "{}"
+  DLP_OIDC_MFA_AMR: mfa,otp,totp,hwk,swk,fido,sc   # IdP must assert MFA in the token's amr (or acr below)
+  DLP_OIDC_MFA_ACR: ""
+  DLP_OIDC_ACR_VALUES: ""

@@ -1,0 +1,23 @@
+# Alibaba Cloud: ACK + ALB Ingress (certificate from Certificate Management Service, auto-matched by domain)
+# + ApsaraDB RDS for PostgreSQL (VPC) + KMS Secrets Manager via RRSA.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: dlp            # overlays must set it too: base transformers do not reach resources added here
+resources: [../../base, secretstore.yaml, externalsecret.yaml]   # + apply ./cluster once (AlbConfig, IngressClass)
+images:
+  - {name: dlp, newName: registry.ALIBABA_REGION.aliyuncs.com/ALIBABA_ACR_NAMESPACE/dlp, newTag: "0.3.0"}
+patches:
+  - target: {kind: Ingress, name: dlp}
+    patch: |-
+      - op: replace
+        path: /spec/ingressClassName
+        value: dlp-alb
+      - op: remove
+        path: /spec/tls
+      - op: add
+        path: /metadata/annotations
+        value:
+          alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS": 443}]'
+          alb.ingress.kubernetes.io/ssl-redirect: "true"
+          alb.ingress.kubernetes.io/healthcheck-enabled: "true"
+          alb.ingress.kubernetes.io/healthcheck-path: /readyz

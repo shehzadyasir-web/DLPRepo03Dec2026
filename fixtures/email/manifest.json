@@ -1,0 +1,135 @@
+[
+  {
+    "file": "E-001.eml",
+    "envelope": {
+      "message_id": "E-001",
+      "ts": "2026-11-20T10:01:00Z",
+      "sender": "alice@acme.example",
+      "recipients": [
+        "someone@personal-mail.example"
+      ]
+    }
+  },
+  {
+    "file": "E-002.eml",
+    "envelope": {
+      "message_id": "E-002",
+      "ts": "2026-11-20T10:05:00Z",
+      "sender": "alice@acme.example",
+      "recipients": [
+        "ops@partnerbank.example"
+      ]
+    }
+  },
+  {
+    "file": "E-003.eml",
+    "envelope": {
+      "message_id": "E-003",
+      "ts": "2026-11-20T10:10:00Z",
+      "sender": "bob@acme.example",
+      "recipients": [
+        "ops@partnerbank.example"
+      ]
+    }
+  },
+  {
+    "file": "E-004.eml",
+    "envelope": {
+      "message_id": "E-004",
+      "ts": "2026-11-20T10:15:00Z",
+      "sender": "carol@acme.example",
+      "recipients": [
+        "frank@acme.example"
+      ]
+    }
+  },
+  {
+    "file": "E-005.eml",
+    "envelope": {
+      "message_id": "E-005",
+      "ts": "2026-11-20T10:20:00Z",
+      "sender": "erin@acme.example",
+      "recipients": [
+        "buyer@prospect.example"
+      ]
+    }
+  },
+  {
+    "file": "E-006.eml",
+    "envelope": {
+      "message_id": "E-006",
+      "ts": "2026-11-20T10:25:00Z",
+      "sender": "dave@acme.example",
+      "recipients": [
+        "dave.personal@personal-mail.example"
+      ]
+    }
+  },
+  {
+    "file": "E-007.eml",
+    "envelope": {
+      "message_id": "E-007",
+      "ts": "2026-11-20T10:30:00Z",
+      "sender": "erin@acme.example",
+      "recipients": [
+        "analyst@competitor.example"
+      ]
+    }
+  },
+  {
+    "file": "E-008.eml",
+    "envelope": {
+      "message_id": "E-008",
+      "ts": "2026-11-20T10:35:00Z",
+      "sender": "bob@acme.example",
+      "recipients": [
+        "support@vendor.example"
+      ]
+    }
+  },
+  {
+    "file": "E-009.eml",
+    "envelope": {
+      "message_id": "E-009",
+      "ts": "2026-11-20T10:40:00Z",
+      "sender": "alice@acme.example",
+      "recipients": [
+        "frank@acme.example",
+        "alice.home@personal-mail.example"
+      ]
+    }
+  },
+  {
+    "file": "E-001.eml",
+    "envelope": {
+      "message_id": "E-001",
+      "ts": "2026-11-20T10:01:00Z",
+      "sender": "alice@acme.example",
+      "recipients": [
+        "someone@personal-mail.example"
+      ]
+    }
+  },
+  {
+    "file": "E-012.eml",
+    "envelope": {
+      "message_id": "E-012",
+      "ts": "2026-11-20T10:55:00Z",
+      "sender": "frank@acme.example",
+      "recipients": [
+        "alice@acme.example"
+      ]
+    }
+  },
+  {
+    "file": "E-011.eml",
+    "envelope": {
+      "message_id": "E-011",
+      "ts": "2026-11-20T10:50:00Z",
+      "sender": "erin@acme.example",
+      "recipients": [
+        "buyer@prospect.example"
+      ]
+    }
+  }
+]

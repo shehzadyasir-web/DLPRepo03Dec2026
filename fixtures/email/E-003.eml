@@ -1,0 +1,10 @@
+From: bob@acme.example
+To: ops@partnerbank.example
+Subject: test
+Message-ID: <E-003@acme.example>
+Date: Fri, 20 Nov 2026 10:10:00 +0000
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+MIME-Version: 1.0
+
+Please wire to GB82 WEST 1234 5698 7654 32

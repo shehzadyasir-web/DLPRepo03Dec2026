@@ -1,0 +1,25 @@
+# AWS: EKS + AWS Load Balancer Controller (ALB, ACM certificate) + RDS for PostgreSQL + Secrets Manager (IRSA).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: dlp            # overlays must set it too: base transformers do not reach resources added here
+resources: [../../base, secretstore.yaml, externalsecret.yaml]
+images:
+  - {name: dlp, newName: AWS_ACCOUNT_ID.dkr.ecr.AWS_REGION.amazonaws.com/dlp, newTag: "0.3.0"}
+patches:
+  - target: {kind: Ingress, name: dlp}
+    patch: |-
+      - op: replace
+        path: /spec/ingressClassName
+        value: alb
+      - op: remove
+        path: /spec/tls
+      - op: add
+        path: /metadata/annotations
+        value:
+          alb.ingress.kubernetes.io/scheme: internal          # private console; use internet-facing + WAF only if required
+          alb.ingress.kubernetes.io/target-type: ip
+          alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
+          alb.ingress.kubernetes.io/certificate-arn: ACM_CERTIFICATE_ARN
+          alb.ingress.kubernetes.io/ssl-policy: ELBSecurityPolicy-TLS13-1-2-2021-06
+          alb.ingress.kubernetes.io/healthcheck-path: /readyz
+          alb.ingress.kubernetes.io/load-balancer-attributes: routing.http.drop_invalid_header_fields.enabled=true

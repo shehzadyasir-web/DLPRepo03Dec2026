@@ -1,0 +1,8 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: dlp
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: dlp, component: web}

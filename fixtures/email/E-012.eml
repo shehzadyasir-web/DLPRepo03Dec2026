@@ -1,0 +1,10 @@
+From: frank@acme.example
+To: alice@acme.example
+Subject: refund
+Message-ID: <E-012@acme.example>
+Date: Fri, 20 Nov 2026 10:55:00 +0000
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+MIME-Version: 1.0
+
+Customer card for the refund: 5555-5555-5555-4444

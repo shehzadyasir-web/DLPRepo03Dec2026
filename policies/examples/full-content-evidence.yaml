@@ -1,0 +1,9 @@
+# Top-level section (replaces the default "evidence" block). Viewing needs evidence.content (investigator role),
+# a written reason and MFA; every view is audited; content is deleted after `days`.
+evidence:
+  full_content:
+    enabled: true
+    channels: [endpoint, email]
+    min_severity: high
+    days: 30
+    max_bytes: 1000000

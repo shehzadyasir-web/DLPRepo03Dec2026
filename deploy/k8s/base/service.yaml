@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: dlp
+spec:
+  type: ClusterIP
+  selector: {app: dlp, component: web}
+  ports:
+    - {name: http, port: 80, targetPort: http}

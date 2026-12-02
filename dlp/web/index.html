@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DLP Console</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <svg class="icon-defs" aria-hidden="true">
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.6-3.3 8.4-8 9-4.7-.6-8-4.4-8-9V6l8-3z"/><path d="M9 12l2 2 4-4"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l10 18H2L12 3z"/><path d="M12 10v5M12 18h.01"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+    <symbol id="i-policy" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/></symbol>
+    <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M2 12h4l3-7 4 14 3-7h6"/></symbol>
+    <symbol id="i-laptop" viewBox="0 0 24 24"><path d="M5 5h14v10H5zM2 19h20"/></symbol>
+    <symbol id="i-card" viewBox="0 0 24 24"><path d="M3 6h18v12H3zM3 10h18M7 15h4"/></symbol>
+    <symbol id="i-log" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-4 3-6 7-6s7 2 7 6M16 4a4 4 0 010 8M22 21c0-3-2-5-4-6"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 13A9 9 0 1111 3a7 7 0 0010 10z"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1z"/></symbol>
+  </svg>
+  <div class="shell">
+  <aside class="sidebar no-print" id="sidebar">
+    <div class="brand"><svg class="logo"><use href="#i-shield"/></svg><div><b>DLP Console</b><small>Data Loss Prevention</small></div></div>
+    <nav id="tabs" class="tabs" hidden aria-label="Sections">
+      <div class="nav-label">Monitor</div>
+      <button data-tab="overview"><svg><use href="#i-home"/></svg><span>Overview</span></button>
+      <button data-tab="incidents" class="active"><svg><use href="#i-alert"/></svg><span>Incidents</span></button>
+      <button data-tab="reports"><svg><use href="#i-chart"/></svg><span>Reports</span></button>
+      <div class="nav-label">Protect</div>
+      <button data-tab="policy"><svg><use href="#i-policy"/></svg><span>Policy</span></button>
+      <button data-tab="agents"><svg><use href="#i-laptop"/></svg><span>Agents</span></button>
+      <button data-tab="health"><svg><use href="#i-pulse"/></svg><span>Health &amp; coverage</span></button>
+      <div class="nav-label">Compliance</div>
+      <button data-tab="pci"><svg><use href="#i-card"/></svg><span>Compliance</span></button>
+      <button data-tab="audit"><svg><use href="#i-log"/></svg><span>Audit log</span></button>
+      <div class="nav-label">Administration</div>
+      <button data-tab="users"><svg><use href="#i-users"/></svg><span>Users</span></button>
+    </nav>
+    <div class="sidebar-foot"><span class="tag">prototype</span> synthetic data only</div>
+  </aside>
+  <div class="content">
+  <div class="sim-banner" role="status">
+    <strong>SIMULATED ENFORCEMENT</strong> - prototype on synthetic data. No traffic, mail or device is ever blocked;
+    "block"/"quarantine" show what <em>would</em> happen.
+  </div>
+  <header class="top">
+    <div class="page-head"><h1 id="page-title">Sign in</h1><p id="page-sub" class="muted"></p></div>
+    <button id="theme-toggle" class="icon-btn" type="button" title="Switch light / dark theme" aria-label="Switch light or dark theme"><svg><use href="#i-moon"/></svg></button>
+    <div id="who" class="who"></div>
+  </header>
+
+  <main>
+    <section id="login" class="card login">
+      <div class="login-brand"><svg class="logo"><use href="#i-shield"/></svg>
+        <div><h2>DLP Console</h2><p class="muted">Sign in to review incidents, policy and compliance.</p></div></div>
+      <!-- step 1: password -->
+      <form id="pw-form" class="stack" hidden autocomplete="on">
+        <input id="lg-user" placeholder="Username (e.g. name@company)" autocomplete="username" required>
+        <input id="lg-pass" type="password" placeholder="Password" autocomplete="current-password" required>
+        <button type="submit">Continue</button>
+      </form>
+      <!-- forced password change (temporary password) -->
+      <form id="newpw-form" class="stack" hidden>
+        <p class="muted">Your password is temporary. Choose a new one (12+ characters).</p>
+        <input id="np-1" type="password" placeholder="New password" autocomplete="new-password" required>
+        <input id="np-2" type="password" placeholder="Repeat new password" autocomplete="new-password" required>
+        <button type="submit">Set password and continue</button>
+      </form>
+      <!-- MFA enrollment -->
+      <div id="enroll-box" class="stack" hidden>
+        <p><b>Set up two-step verification.</b> Add this account to an authenticator app (Microsoft or Google
+          Authenticator, Authy, 1Password, ...) by scanning the QR code (when shown) or typing the setup key, then enter the 6-digit code it displays.</p>
+        <img id="enroll-qr" alt="QR code for the authenticator app" hidden>
+        <div>Setup key: <code id="enroll-secret" class="secret"></code></div>
+        <div><a id="enroll-uri" href="#">Open in authenticator app</a></div>
+        <form id="enroll-form" class="row"><input id="enroll-code" inputmode="numeric" autocomplete="one-time-code"
+          placeholder="6-digit code" maxlength="6" required><button type="submit">Verify and finish</button></form>
+      </div>
+      <!-- recovery codes (shown once) -->
+      <div id="codes-box" class="stack" hidden>
+        <p><b>Save your recovery codes.</b> Each works once if you lose your authenticator. They will not be shown again.</p>
+        <pre id="codes-list" class="result"></pre>
+        <button id="codes-done" type="button">I have saved them - continue</button>
+      </div>
+      <!-- second factor -->
+      <form id="mfa-form" class="stack" hidden>
+        <p><b>Two-step verification.</b> Enter the 6-digit code from your authenticator app.</p>
+        <input id="mfa-code" inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code" maxlength="6">
+        <input id="mfa-recovery" placeholder="Recovery code (xxxxxxxx-xxxxxxxx)" hidden>
+        <div class="row"><button type="submit">Verify</button>
+          <a id="mfa-toggle" href="#">Use a recovery code instead</a></div>
+      </form>
+      <div id="sso-box" hidden><button id="sso-login" type="button">Sign in with SSO</button>
+        <p class="muted">Uses your organization's identity provider.</p></div>
+      <p id="token-hint" class="muted dev-note">Development only (bypasses MFA): paste a bearer token from
+        <code>data/dev_tokens.json</code>, or pick a demo user.</p>
+      <div id="dev-users" class="dev-users"></div>
+      <form id="token-form" class="row">
+        <input id="token" type="password" placeholder="Bearer token" autocomplete="off">
+        <button type="submit">Sign in</button>
+      </form>
+      <p id="login-error" class="error"></p>
+    </section>
+
+    <section id="view-overview" class="view" hidden>
+      <div id="ov-tiles" class="tiles"></div>
+      <div class="card ov-workbench">
+        <div class="row"><h3 class="grow">Incident queues</h3>
+          <button id="ov-health" class="secondary" type="button">Health &amp; coverage</button></div>
+        <p class="muted">Same split as the tiles: what happened on the PC vs what would have happened if a gateway existed. Click a queue to open it.</p>
+        <div id="ov-queue" class="queue-chips" role="navigation" aria-label="Incident queues"></div>
+        <div id="ov-coverage" class="cov-chips"></div>
+      </div>
+      <div class="cols">
+        <div class="card"><h3>New incidents, last 14 days</h3><div id="ov-trend" class="chart viz-root"></div></div>
+        <div class="card"><h3>Open incidents by rule</h3><div id="ov-rules" class="viz-root"></div></div>
+      </div>
+      <div class="card table-wrap">
+        <div class="row"><h3 class="grow">Latest incidents</h3><button id="ov-all" class="secondary" type="button">View all incidents</button></div>
+        <table class="grid"><thead><tr><th>ID</th><th>Detected</th><th>Channel</th><th>Severity</th><th>User</th><th>Rules</th>
+          <th>Outcome</th><th>Status</th></tr></thead><tbody id="ov-latest"></tbody></table>
+      </div>
+    </section>
+
+    <section id="view-incidents" class="view" hidden>
+      <div id="tiles" class="tiles"></div>
+      <div id="inc-queue" class="queue-chips" role="navigation" aria-label="Incident queues"></div>
+      <div class="card" id="inc-filters">
+        <div class="filters filter-primary">
+          <label>Channel <select id="f-channel"><option value="">All channels</option><option>network</option><option>email</option><option>endpoint</option><option>cloud</option></select></label>
+          <label>Severity <select id="f-severity"><option value="">All severities</option>
+            <option value="critical">critical</option><option value="high">high</option>
+            <option value="medium">medium</option><option value="low">low</option>
+            <option value="critical,high">high &amp; critical</option></select></label>
+          <label>Status <select id="f-status"><option value="">All statuses</option>
+            <option value="open">open</option><option value="in_progress">in progress</option>
+            <option value="open,in_progress">open queue</option>
+            <option value="resolved">resolved</option><option value="false_positive">false positive</option>
+            <option value="accepted_risk">accepted risk</option></select></label>
+          <label>Outcome <select id="f-outcome" title="Did the data reach the destination?"><option value="">All outcomes</option>
+            <option value="completed">completed (data reached destination)</option>
+            <option value="removed_after_write">removed after write</option>
+            <option value="blocked">blocked before transfer</option>
+            <option value="allowed_override">allowed by user override</option>
+            <option value="not_verified">not verified (no gateway)</option>
+            <option value="blocked,removed_after_write,completed">happened on the PC</option></select></label>
+          <label>Assignee <select id="f-assignee" title="Assignee"><option value="">Any assignee</option>
+            <option value="__me__">Assigned to me</option>
+            <option value="__unassigned__">Unassigned</option></select></label>
+          <input id="f-q" placeholder="Search user, destination, rule, INC id" aria-label="Search incidents">
+          <button id="f-apply" type="button">Apply</button>
+          <button id="f-clear" class="secondary" type="button">Clear</button>
+        </div>
+        <div class="filters filter-secondary">
+          <label>Saved views
+            <select id="f-views" title="Named filters stored in this browser for your account">
+              <option value="">No saved views</option></select></label>
+          <input id="f-view-name" placeholder="Name this view" maxlength="48" aria-label="Name for this saved view">
+          <button id="f-save" class="secondary" type="button" title="Save the current filters as a named view (this browser only)">Save view</button>
+          <button id="f-view-delete" class="secondary" type="button" hidden title="Delete the matching saved view">Delete view</button>
+          <span id="f-view-chip" class="view-chip" hidden></span>
+          <span class="muted f-view-hint">This browser only</span>
+          <span class="spacer"></span>
+          <button id="load-fixtures" class="secondary" hidden>Load synthetic fixtures</button>
+        </div>
+      </div>
+      <div id="bulk-bar" class="card bulk-bar" hidden>
+        <b id="bulk-count"></b>
+        <button id="bulk-me" class="secondary" type="button">Assign to me</button>
+        <input id="bulk-assignee" placeholder="assignee" class="w90">
+        <button id="bulk-assign" class="secondary" type="button">Assign</button>
+        <select id="bulk-status"><option>in_progress</option><option>resolved</option><option>false_positive</option><option>accepted_risk</option><option>open</option></select>
+        <input id="bulk-resolution" placeholder="resolution note (required to close)" class="w320">
+        <button id="bulk-apply" type="button">Set status</button>
+        <button id="bulk-clear" class="secondary" type="button">Clear selection</button>
+        <span id="bulk-msg" class="muted"></span>
+      </div>
+      <div class="card table-wrap workbench">
+        <table class="grid dense">
+          <thead><tr><th class="sel"><input type="checkbox" id="sel-all" title="Select all shown" aria-label="Select all shown"></th>
+            <th>ID</th><th>Detected</th><th>Channel</th><th>Severity</th><th>User / destination</th>
+            <th>Rules</th><th>Outcome</th><th>Status</th><th>Case</th></tr></thead>
+          <tbody id="inc-body"></tbody>
+        </table>
+        <div class="row center"><button id="more" class="secondary" hidden>Load more</button><span id="inc-count" class="muted"></span></div>
+      </div>
+    </section>
+
+    <section id="view-reports" class="view viz-root" hidden>
+      <div class="card filters no-print" id="r-controls">
+        <label>Range
+          <select id="r-preset">
+            <option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option>
+            <option value="90">Last 90 days</option><option value="365">Last 365 days</option>
+            <option value="custom">Custom</option>
+          </select></label>
+        <label>From <input type="date" id="r-from"></label>
+        <label>To <input type="date" id="r-to"></label>
+        <span id="r-channels" class="row"></span>
+        <button id="r-apply">Run report</button>
+        <span class="spacer"></span>
+        <button id="r-csv-summary" class="secondary" hidden>Export summary CSV</button>
+        <button id="r-csv-incidents" class="secondary" hidden>Export incidents CSV</button>
+        <button id="r-print" class="secondary">Print / save as PDF</button>
+      </div>
+      <p id="r-error" class="error"></p>
+      <div id="r-body"></div>
+    </section>
+
+    <section id="view-policy" class="view" hidden>
+      <div class="cols">
+        <div class="card"><h3>Active policy</h3><div id="pol-active"></div></div>
+        <div class="card"><h3>Change control</h3><div id="pol-actions"></div><pre id="pol-result" class="result"></pre></div>
+      </div>
+      <div class="card" id="pol-sample-card"><h3>Test this sample</h3>
+        <p class="muted">Classifier preview (Purview / Symantec style). Paste synthetic text or upload a small file.
+          Runs the same engine as a dry-run: identifiers, matching rules, the action the policy wants, and the
+          per-channel effective action after monitor mode and what each channel can actually do. Does not create an
+          incident. Needs a reason (audited). Do not paste live data.</p>
+        <div id="pol-sample"></div></div>
+      <div class="card" id="pol-rules-card"><h3>Rules and exceptions</h3><div id="pol-rules"></div></div>
+      <div class="card"><h3>Versions</h3><table class="grid"><thead><tr><th>v</th><th>Status</th><th>Author</th><th>Created</th>
+        <th>Approved by</th><th>Comment</th><th></th></tr></thead><tbody id="pol-versions"></tbody></table></div>
+    </section>
+
+    <section id="view-health" class="view" hidden>
+      <p id="health-lead" class="muted">Coverage is first-class here: fail-open misses, unsigned builds, stale policy,
+        USB post-write, and what each channel can actually stop. Network, email and cloud enforcement is still
+        simulated.</p>
+      <div id="health-chips" class="cov-chips"></div>
+      <div class="cols">
+        <div class="card"><h3>Connectors</h3><div id="health-conn"></div></div>
+        <div class="card"><h3>Policy service &amp; database</h3><div id="health-pol"></div></div>
+      </div>
+      <div class="card"><h3>Coverage gaps</h3><div id="health-gaps"></div></div>
+      <div class="card"><h3>Coverage matrix (prototype)</h3><div id="coverage"></div></div>
+    </section>
+
+    <section id="view-agents" class="view" hidden>
+      <div class="card">
+        <h3>Endpoint agents (Windows x86 / x64)</h3>
+        <p class="muted">Agents run as a protected service. Stopping or uninstalling one needs SYSTEM / an authorized
+          IT group on the PC, or a one-time code: one person requests it, a different person approves it.
+          Policy user/group membership comes from a local JSON or SCIM <em>file</em>, not live Entra ID, Okta,
+          or directory sync. Device groups on enrollment tokens are named here and are separate.</p>
+        <div id="ag-summary" class="tiles"></div>
+        <table class="grid"><thead><tr><th>Host</th><th>User</th><th>Group / auth</th><th>Version</th><th>Last seen</th>
+          <th>Status</th><th>Run as</th><th>Policy</th><th>Channels</th><th>Protection</th><th>Tamper events</th><th>Uninstall / stop</th>
+          </tr></thead><tbody id="ag-body"></tbody></table>
+        <p id="ag-msg" class="error"></p>
+        <div id="ag-code" class="card banner-warn" hidden></div>
+      </div>
+      <div class="cols">
+        <div class="card" id="ag-enroll-card"><h3>Enrollment tokens</h3>
+          <p class="muted">Installers exchange a token for a per-device credential (<code>--enroll-token</code>).
+            The token is shown once; only its hash is stored.</p>
+          <form id="ag-enroll" class="row">
+            <input id="ag-en-label" placeholder="label (e.g. finance rollout)" required>
+            <input id="ag-en-group" placeholder="device group (optional)">
+            <input id="ag-en-uses" type="number" min="1" max="10000" value="25" class="w90" title="uses">
+            <input id="ag-en-days" type="number" min="1" max="90" value="7" class="w90" title="valid days">
+            <button type="submit">Create token</button></form>
+          <pre id="ag-en-result" class="result" hidden></pre>
+          <table class="grid"><thead><tr><th>Label</th><th>Group</th><th>Uses left</th><th>Expires</th><th>Created by</th>
+            <th></th></tr></thead><tbody id="ag-en-body"></tbody></table></div>
+        <div class="card" id="ag-override-card"><h3>Override code (block with override)</h3>
+          <p class="muted">For a user stopped by a <em>block with override</em> rule. Bound to the user (and host), expires,
+            audited. A full <em>block</em> cannot be overridden.</p>
+          <form id="ag-override" class="row">
+            <input id="ag-ov-user" placeholder="user@acme.example" required>
+            <input id="ag-ov-host" placeholder="host (optional)">
+            <input id="ag-ov-min" type="number" min="5" max="1440" value="60" class="w90" title="minutes">
+            <input id="ag-ov-reason" placeholder="ticket / reason" required class="w320">
+            <button type="submit">Issue code</button></form>
+          <pre id="ag-ov-result" class="result" hidden></pre></div>
+      </div>
+      <div class="card"><h3>Agent releases (signed updates)</h3>
+        <p class="muted">Published with <code>python -m dlp.cli agent-release 1.4.0 --x86 ... --x64 ... [--clipguard-x86 ... --clipguard-x64 ...]</code> to the
+          pilot ring. A different person promotes it to everyone once pilot devices report <em>healthy</em>.
+          Rollback re-publishes an older build under a new signed serial. Agents keep the previous binary and
+          restore it themselves if a new build cannot reach a healthy heartbeat.</p>
+        <table class="grid"><thead><tr><th>Serial</th><th>Version</th><th>Ring</th><th>Devices</th><th>Published</th>
+          <th>SHA-256 (x64)</th><th></th></tr></thead><tbody id="ag-rel-body"></tbody></table></div>
+    </section>
+
+    <section id="view-pci" class="view" hidden>
+      <div class="card">
+        <div class="row"><h3>Bank Negara Malaysia RMiT</h3>
+          <a id="rmit-csv" class="button secondary" href="#" hidden>Download RMiT evidence (CSV)</a></div>
+        <p id="rmit-meta" class="muted" role="status"></p>
+        <p class="muted">Selected DLP controls with related PCI DSS v4.0.1 and NIST CSF 2.0 references. The institution verifies control operation and applicability.</p>
+        <table class="grid"><thead><tr><th>RMiT control</th><th>Related references</th>
+          <th>Application evidence</th><th>Institution review</th></tr></thead><tbody id="rmit-body"></tbody></table>
+      </div>
+      <div class="card">
+        <div class="row"><h3 class="grow">PCI DSS v4.0.1 - control status</h3>
+          <a id="pci-csv" class="button secondary" href="#">Download evidence pack (CSV)</a></div>
+        <p id="pci-standard" class="muted"></p>
+        <div id="pci-score" class="score"></div>
+        <div id="pci-summary" class="tiles"></div>
+        <div id="pci-filter" class="chips" role="group" aria-label="Filter controls by status"></div>
+        <table class="grid"><thead><tr><th>Requirement</th><th>Control</th><th>Status</th><th>Evidence</th>
+          <th>Responsibility</th></tr></thead><tbody id="pci-body"></tbody></table>
+        <p id="pci-disclaimer" class="muted"></p>
+      </div>
+      <div class="cols">
+        <div class="card"><h3>PAN stored outside the CDE (Req 12.5.2 / 12.10.7)</h3><div id="pci-disc"></div></div>
+        <div class="card"><h3>Open 12.10.7 responses</h3><div id="pci-open"></div></div>
+      </div>
+    </section>
+
+    <section id="view-users" class="view" hidden>
+      <div id="u-review" class="card"></div>
+      <div id="u-dir" class="card">
+        <h3>Directory file</h3>
+        <p class="muted">Users and groups used in policy are loaded from a JSON dump and an optional SCIM-shaped
+          file. This is <strong>not</strong> live directory sync: no Entra ID, Okta, or SCIM endpoint is contacted.
+          Mapped DLP roles use the existing RBAC roles; the file does not create a second identity store.</p>
+        <p id="u-dir-meta" class="muted"></p>
+        <table class="grid"><thead><tr><th>User</th><th>Groups</th><th>Mapped DLP roles</th><th>Active</th>
+          <th>Source</th></tr></thead><tbody id="u-dir-body"></tbody></table>
+        <form id="u-dir-apply" class="row">
+          <input id="u-dir-reason" placeholder="reason to apply mapped roles onto matching console accounts" class="w320" required>
+          <button type="submit">Apply mapped roles</button>
+        </form>
+        <p class="muted">Apply copies mapped roles onto <em>existing</em> console accounts with the same username.
+          It does not create logins or passwords from the file.</p>
+      </div>
+      <div class="card"><h3>Create console user</h3>
+        <form id="u-create" class="row">
+          <input id="u-name" placeholder="username (e.g. name@company)" required>
+          <span id="u-roles" class="row"></span>
+          <input id="u-channels" placeholder="channels (optional, e.g. email,cloud)">
+          <button type="submit">Create</button>
+        </form>
+        <p class="muted">New users get a one-time temporary password, must set their own password and enroll an
+          authenticator app at first sign-in. User changes require a fresh MFA check.</p>
+        <pre id="u-result" class="result"></pre></div>
+      <div class="card"><h3>Console users</h3>
+        <table class="grid"><thead><tr><th>User</th><th>Roles</th><th>Channels</th><th>MFA</th><th>Status</th>
+          <th>Last sign-in</th><th></th></tr></thead><tbody id="u-body"></tbody></table></div>
+    </section>
+
+    <section id="view-audit" class="view" hidden>
+      <div id="audit-tiles" class="tiles"></div>
+      <div class="card filters">
+        <input id="audit-q" placeholder="Search actor, action, target or detail">
+        <select id="audit-cat" title="Category"><option value="">All categories</option></select>
+        <label class="check"><input type="checkbox" id="audit-denied"> Access denied only</label>
+        <span class="spacer"></span>
+        <button id="audit-refresh" class="secondary" type="button">Refresh</button>
+        <button id="audit-verify">Verify hash chain</button>
+      </div>
+      <div id="audit-verify-result" class="verify-result" hidden></div>
+      <div class="card table-wrap">
+        <table class="grid audit"><thead><tr><th>#</th><th>Time</th><th>Actor</th><th>Action</th><th>Target</th><th>Detail</th></tr></thead>
+          <tbody id="audit-body"></tbody></table>
+        <p id="audit-count" class="muted center-text"></p></div>
+    </section>
+  </main>
+  </div>
+  </div>
+
+  <div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
+  <aside id="drawer" class="drawer" hidden>
+    <div class="drawer-head"><h3 id="d-title"></h3><button id="d-close" class="secondary" aria-label="Close">Close</button></div>
+    <div id="d-body"></div>
+  </aside>
+  <dialog id="stepup">
+    <form id="stepup-form" method="dialog" class="stack">
+      <h3>Confirm it's you</h3>
+      <p class="muted" id="stepup-msg">This action needs a fresh two-step verification.</p>
+      <input id="stepup-code" inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code" maxlength="6">
+      <p class="error" id="stepup-err"></p>
+      <div class="row"><button type="submit" id="stepup-ok">Verify</button>
+        <button type="button" class="secondary" id="stepup-cancel">Cancel</button></div>
+    </form>
+  </dialog>
+  <dialog id="account">
+    <div class="stack">
+      <h3>My account</h3>
+      <form id="acct-pw" class="stack">
+        <input id="acct-cur" type="password" placeholder="Current password" autocomplete="current-password" required>
+        <input id="acct-new" type="password" placeholder="New password (12+ characters)" autocomplete="new-password" required>
+        <button type="submit">Change password</button>
+      </form>
+      <button id="acct-codes" type="button" class="secondary">Generate new recovery codes</button>
+      <pre id="acct-result" class="result"></pre>
+      <button id="acct-close" type="button" class="secondary">Close</button>
+    </div>
+  </dialog>
+  <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+  <script src="/static/app.js"></script>
+  <script src="/static/reports.js"></script>
+</body>
+</html>

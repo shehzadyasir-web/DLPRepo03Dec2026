@@ -1,0 +1,20 @@
+# Cloud-neutral base. Render an overlay:  kubectl kustomize deploy/k8s/overlays/<aws|azure|gcp|alibaba|generic>
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: dlp
+labels:
+  - pairs: {app.kubernetes.io/name: dlp, app.kubernetes.io/part-of: dlp}
+    includeSelectors: false
+resources:
+  - namespace.yaml
+  - serviceaccount.yaml
+  - configmap.yaml
+  - deployment.yaml
+  - service.yaml
+  - ingress.yaml
+  - hpa.yaml
+  - pdb.yaml
+  - networkpolicy.yaml
+  - cronjob-maintenance.yaml
+# No `images:` here on purpose: the container image is the placeholder `dlp`, and each overlay sets the
+# registry (an image rule in the base would rename it and the overlays' `name: dlp` rules would never match).

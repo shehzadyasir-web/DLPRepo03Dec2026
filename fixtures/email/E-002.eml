@@ -1,0 +1,27 @@
+From: alice@acme.example
+To: ops@partnerbank.example
+Subject: Month-end settlement
+Message-ID: <E-002@acme.example>
+Date: Fri, 20 Nov 2026 10:05:00 +0000
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="===============8214583826749200915=="
+
+--===============8214583826749200915==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+Attached settlement file.
+
+--===============8214583826749200915==
+Content-Type: text/csv
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="settlement.csv"
+MIME-Version: 1.0
+
+YWNjb3VudCxpYmFuCkFDTUUtQ1VTVC0xMDAyMzAsR0I4MiBXRVNUIDEyMzQgNTY5OCA3NjU0IDMy
+CkFDTUUtQ1VTVC0xMDAyMzEsREU4OSAzNzA0IDAwNDQgMDUzMiAwMTMwIDAwCkFDTUUtQ1VTVC0x
+MDAyMzIsR0I4MiBXRVNUIDEyMzQgNTY5OCA3NjU0IDMyCkFDTUUtQ1VTVC0xMDAyMzMsREU4OSAz
+NzA0IDAwNDQgMDUzMiAwMTMwIDAwCkFDTUUtQ1VTVC0xMDAyMzQsR0I4MiBXRVNUIDEyMzQgNTY5
+OCA3NjU0IDMy
+
+--===============8214583826749200915==--

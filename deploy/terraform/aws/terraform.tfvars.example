@@ -1,0 +1,2 @@
+region            = "ap-southeast-1"
+api_allowed_cidrs = ["203.0.113.0/24"] # your admin / VPN egress range

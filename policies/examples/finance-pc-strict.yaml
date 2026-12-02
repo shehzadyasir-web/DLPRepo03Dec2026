@@ -1,0 +1,16 @@
+# Enrolled device group "finance-pcs" (set on the enrollment token). Merged into rules:
+rules:
+  - id: R-FIN-101
+    name: Finance PCs - card or bank data to any removable media
+    severity: high
+    action: block
+    channels: [endpoint]
+    when: {identifiers: [pci_card, iban], min_matches: 1, event_types: [file_copy]}
+    scope: {device_groups: [finance-pcs]}
+  - id: R-FIN-102
+    name: Finance PCs - uploads of confidential files need a business reason
+    severity: medium
+    action: justify
+    channels: [endpoint]
+    when: {identifiers: [confidential_keywords, confidential_labels], min_matches: 1, event_types: [browser_upload]}
+    scope: {device_groups: [finance-pcs], external_only: true}

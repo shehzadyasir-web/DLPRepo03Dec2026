@@ -1,0 +1,2 @@
+region   = "ap-southeast-3"
+zone_ids = ["ap-southeast-3a", "ap-southeast-3b"]

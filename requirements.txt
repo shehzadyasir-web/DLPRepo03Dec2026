@@ -1,0 +1,4 @@
+-r requirements-prod.txt
+pytest>=8
+playwright>=1.40   # optional: browser end-to-end tests (also run `playwright install chromium`)
+reportlab>=4       # tests and scripts/measure_accuracy.py: synthetic PDFs only

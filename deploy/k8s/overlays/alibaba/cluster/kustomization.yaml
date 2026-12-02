@@ -1,0 +1,5 @@
+# Cluster-scoped objects (no namespace). Apply once per cluster BEFORE the alibaba overlay:
+#   kubectl apply -k deploy/k8s/overlays/alibaba/cluster
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [alb.yaml]

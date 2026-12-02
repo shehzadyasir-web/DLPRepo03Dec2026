@@ -1,0 +1,423 @@
+# Sample DLP policy (synthetic organization "acme.example").
+# One document governs network, email, endpoint and cloud (SaaS + cloud storage) channels.
+# All channels start in MONITOR mode; enforcement is enabled per channel via the
+# test -> two-person approval flow (see docs/OPERATIONS.md).
+version: 1
+name: Acme baseline DLP policy
+
+org:
+  internal_domains: [acme.example, corp.acme.example]
+  approved_destinations:
+    - sharepoint.acme.example
+    - "*.acme.example"
+    - partnerbank.example
+  approved_devices:
+    # Company-issued encrypted USB drives (allowed for everyone)
+    - {vid: "0951", pid: "1666", serial: "ACME-ENC-0001"}
+    - {vid: "0951", pid: "1666", serial: "ACME-ENC-0002"}
+    # Finance backup drive, only for alice
+    - {vid: "0781", pid: "5581", serial: "FIN-BKP-7", users: [alice@acme.example]}
+  # Sanctioned cloud locations: corporate SaaS tenants and company-owned private buckets/containers.
+  # Anything else (personal tenants, other companies' buckets, public links/buckets) counts as external.
+  sanctioned_cloud:
+    - "saas:acme.sharepoint.com"
+    - "saas:acme-my.sharepoint.com"
+    - "saas:drive:acme.example"
+    - "saas:acme.box.com"
+    - "saas:acme.slack.com"
+    - "s3://acme-*"
+    - "azblob://acmestore/*"
+    - "azblob://acmestore"
+    - "sync:onedrive-business:acme*"     # the corporate OneDrive tenant synced on PCs ("OneDrive - Acme ...")
+    - "gs://acme-*"
+    - "oss://acme-*"
+  # PCI cardholder data environment: the ONLY places stored PAN is expected (Req 12.5.2 scope). PAN found at
+  # rest anywhere else raises R-PCI-020 with the Req 12.10.7 response procedure.
+  cde_locations:
+    - "s3://acme-cde-*"
+    - "azblob://acmestore/cde-*"
+    - "saas:payments.acme.sharepoint.com"
+    - "device:0951:1666:acme-cde-*"      # encrypted CDE backup drives only
+
+# PCI DSS v4.0.1 settings (see docs/PCI-DSS.md)
+pci:
+  # Evidence for detected PANs: "truncated" = only BIN+last4 and a keyed hash are ever stored (Req 3.4.1,
+  # 3.5.1, 3.5.1.1 - keeps the DLP from becoming a store of full PANs); "encrypted" = full PAN encrypted for
+  # pan_evidence_days, then crypto-shredded down to BIN+last4 (Req 3.2.1). SAD is never stored (Req 3.3.1).
+  pan_evidence: truncated
+  pan_evidence_days: 30
+  min_incident_retention_days: 365     # security event history >= 12 months (Req 10.5.1)
+
+# Incident evidence. By default only masked samples are shown and the matched values are kept encrypted
+# (revealed with evidence.reveal + reason + MFA). Full content capture stores the inspected text itself -
+# encrypted, separately, for a short time, readable only with evidence.content (+ reason + MFA), every view audited.
+# SAD is never captured; PANs in captured content are reduced to BIN+last4 unless pci.pan_evidence: encrypted.
+evidence:
+  full_content:
+    enabled: false
+    channels: [email, endpoint]       # empty list = every channel
+    min_severity: high                # capture only for incidents at or above this severity
+    days: 30                          # then deleted, independent of incident retention
+    max_bytes: 1000000                # per incident (truncated beyond)
+
+# Endpoint agent settings shipped in the signed policy bundle (dlp/agents.py policy_bundle)
+endpoint:
+  browser:
+    # pre-submit inspection of prompts, pastes and uploads on these generative-AI sites (extension + agent)
+    ai_domains: [chatgpt.com, chat.openai.com, gemini.google.com, claude.ai, copilot.microsoft.com,
+                 www.perplexity.ai, chat.deepseek.com, poe.com, chat.mistral.ai]
+    inspect_all_uploads: true          # also inspect file uploads / pastes on every other website
+
+channels:
+  network:  {mode: monitor, failure_mode: fail_open}
+  email:    {mode: monitor, failure_mode: fail_open}
+  endpoint: {mode: monitor, failure_mode: fail_open}
+  cloud:    {mode: monitor, failure_mode: fail_open}
+
+identifiers:
+  pci_card:       {detector: credit_card}
+  pci_track_data: {detector: track_data}          # SAD: full magnetic-stripe / chip track data
+  pci_cvv:        {detector: card_verification}   # SAD: CVV2/CVC2/CID next to a PAN
+  pci_pin:        {detector: pin_data}            # SAD: PIN / PIN block next to a PAN
+  iban:           {detector: iban}
+  us_ssn:         {detector: us_ssn}
+  my_mykad:       {detector: my_mykad}
+  pk_cnic:        {detector: pk_cnic}
+  credentials:    {detector: credentials}
+  passport_mrz:   {detector: passport_mrz}       # ICAO 9303 machine-readable zone, all check digits valid
+  source_code:    {detector: source_code}        # one hit per code-like line (density-gated)
+  payroll:        {detector: payroll}            # payslip / payroll rows with amounts
+  customer_records: {detector: customer_records} # rows with 2+ personal fields (email, phone, ID, DOB)
+  customer_accounts:
+    exact_match: ../fixtures/edm/customer_accounts.json   # salted hashes only
+  confidential_docs:
+    fingerprints: ../fixtures/edm/document_fingerprints.json
+  confidential_labels:
+    labels: [Confidential, Restricted, "Highly Confidential"]
+  confidential_keywords:
+    keywords: ["STRICTLY CONFIDENTIAL", "Project Falcon", "ATTORNEY-CLIENT PRIVILEGED"]
+
+rules:
+  - id: R-PCI-001
+    name: Payment card numbers sent outside the organization
+    severity: high
+    action: block
+    channels: [network, email, endpoint, cloud]
+    when: {identifiers: [pci_card], min_matches: 1}
+    scope: {external_only: true}
+    compliance: ["PCI-DSS-4.0.1:3.4.1", "PCI-DSS-4.0.1:4.2.1", "PCI-DSS-4.0.1:4.2.2", "PCI-DSS-4.0.1:12.5.2"]
+
+  - id: R-PII-002
+    name: Bulk national ID numbers (5+) leaving the organization
+    severity: critical
+    action: quarantine
+    channels: [network, email, endpoint, cloud]
+    when: {identifiers: [us_ssn, my_mykad, pk_cnic], min_matches: 5}
+    scope: {external_only: true}
+
+  - id: R-PII-003
+    name: National ID number shared externally
+    severity: medium
+    action: alert
+    channels: [network, email, endpoint, cloud]
+    when: {identifiers: [us_ssn, my_mykad, pk_cnic], min_matches: 1}
+    scope: {external_only: true, exclude_groups: [hr-payroll]}
+
+  - id: R-FIN-004
+    name: Bank accounts / customer account records sent externally
+    severity: high
+    action: block
+    channels: [network, email, endpoint, cloud]
+    when: {identifiers: [iban, customer_accounts], min_matches: 1,
+           not_event_types: [ai_prompt, browser_paste, browser_upload, browser_form]}
+    scope: {external_only: true}
+
+  - id: R-CRED-005
+    name: Credentials or private keys leaving the organization
+    severity: critical
+    action: block
+    channels: [network, email, endpoint, cloud]
+    when: {identifiers: [credentials], min_matches: 1}
+    scope: {external_only: true}
+
+  - id: R-CONF-006
+    name: Confidential documents (label, fingerprint or marking) leaving the organization
+    severity: high
+    action: block
+    channels: [network, email, endpoint, cloud]
+    when: {identifiers: [confidential_labels, confidential_docs, confidential_keywords], min_matches: 1,
+           not_event_types: [ai_prompt, browser_paste, browser_upload, browser_form]}
+    scope: {external_only: true}
+
+  - id: R-NET-007
+    name: Large upload that could not be inspected (no TLS inspection point)
+    severity: medium
+    action: alert
+    channels: [network]
+    when: {event_types: [http_upload, egress_session], visibility: uninspectable, bytes_out_gt: 1000000}
+    scope: {external_only: true, exclude_destinations: ["*.acme.example", partnerbank.example]}
+
+  - id: R-NET-008
+    name: High-volume egress to an unapproved destination (metadata only)
+    severity: medium
+    action: alert
+    channels: [network]
+    when: {event_types: [flow, egress_session], bytes_out_gt: 50000000}
+    scope: {external_only: true, exclude_destinations: ["*.acme.example", partnerbank.example]}
+
+  - id: R-NET-009
+    name: Suspected DNS tunnelling
+    severity: high
+    action: block
+    channels: [network]
+    when: {event_types: [dns_tunnel_suspect]}
+
+  - id: R-EMAIL-010
+    name: External email with content that could not be inspected (encrypted / unsupported)
+    severity: medium
+    action: quarantine
+    channels: [email]
+    when: {visibility: uninspectable}
+    scope: {external_only: true}
+
+  - id: R-EP-011
+    name: Unapproved removable storage connected
+    severity: low
+    action: block
+    channels: [endpoint]
+    when: {event_types: [device_mount]}
+    scope: {unapproved_devices_only: true}
+
+  - id: R-EP-012
+    name: Large or uninspectable file copied to unapproved removable storage
+    severity: medium
+    action: block
+    channels: [endpoint]
+    when: {event_types: [file_copy], bytes_out_gt: 10000000}
+    scope: {unapproved_devices_only: true}
+
+  - id: R-EP-013
+    name: Encrypted / uninspectable file copied to unapproved removable storage
+    severity: medium
+    action: block
+    channels: [endpoint]
+    when: {event_types: [file_copy], visibility: uninspectable}
+    scope: {unapproved_devices_only: true}
+
+  - id: R-CLOUD-014
+    name: Anyone-with-the-link share created in a cloud app
+    severity: medium
+    action: block                  # = revoke the link
+    channels: [cloud]
+    when: {event_types: [saas_share]}
+    scope: {destinations: [anyone]}
+
+  - id: R-CLOUD-015
+    name: Cloud storage bucket or container made public
+    severity: high
+    action: block                  # = re-apply the public-access block
+    channels: [cloud]
+    when: {event_types: [storage_exposure]}
+    scope: {destinations: [public]}
+
+  - id: R-CLOUD-016
+    name: Mass download from a cloud app to an unmanaged device
+    severity: medium
+    action: alert
+    channels: [cloud]
+    when: {event_types: [saas_download], bytes_out_gt: 500000000}
+    scope: {destinations: ["device:unmanaged"]}
+
+  - id: R-CLOUD-017
+    name: Upload to an unsanctioned cloud tenant
+    severity: low
+    action: alert
+    channels: [cloud]
+    when: {event_types: [saas_upload]}
+    scope: {external_only: true}
+
+  - id: R-CLOUD-018
+    name: Uninspectable file shared externally or stored in a public / unsanctioned location
+    severity: medium
+    action: quarantine
+    channels: [cloud]
+    when: {visibility: uninspectable}
+    scope: {external_only: true}
+
+  - id: R-PCI-019
+    name: Sensitive authentication data (track data, CVV2/CVC2, PIN) found - must never be stored
+    description: Fires on every channel and destination, internal included - SAD may not be retained after
+      authorization even if encrypted. The DLP itself never stores the matched SAD.
+    severity: critical
+    action: block
+    channels: [network, email, endpoint, cloud]
+    # a local clipboard copy is transient and not storage; SAD copied out of an RDP session is still caught
+    when: {identifiers: [pci_track_data, pci_cvv, pci_pin], min_matches: 1, not_event_types: [clipboard_copy]}
+    compliance: ["PCI-DSS-4.0.1:3.3.1", "PCI-DSS-4.0.1:3.3.1.1", "PCI-DSS-4.0.1:3.3.1.2", "PCI-DSS-4.0.1:3.3.1.3",
+                 "PCI-DSS-4.0.1:3.3.2", "PCI-DSS-4.0.1:12.10.1"]
+    response:
+      - "Securely delete the sensitive authentication data at the source (and any copies/backups)"
+      - "Identify the business process or system that captured or retained SAD and stop it"
+      - "Confirm whether SAD was retained after authorization and escalate under the incident response plan (12.10.1)"
+
+  - id: R-PCI-020
+    name: Stored PAN found outside the cardholder data environment
+    description: PAN at rest (cloud object, SaaS upload, file copied to removable media) in a location that is
+      not one of org.cde_locations. Starts the PCI DSS 12.10.7 response procedure.
+    severity: high
+    action: quarantine
+    channels: [endpoint, cloud]
+    when: {identifiers: [pci_card], min_matches: 1, event_types: [storage_object, saas_upload, file_copy]}
+    scope: {outside_cde: true}
+    compliance: ["PCI-DSS-4.0.1:12.10.7", "PCI-DSS-4.0.1:12.5.2", "PCI-DSS-4.0.1:3.2.1", "PCI-DSS-4.0.1:A3.2.5.1"]
+    response:
+      - "Decide and perform disposition: retrieve, securely delete, and/or migrate the PAN into the defined CDE"
+      - "Determine whether sensitive authentication data is stored with the PAN"
+      - "Determine where the account data came from and how it ended up where it was not expected"
+      - "Remediate the data leak or process gap that caused it (and update the CDE scope if needed)"
+
+  - id: R-PCI-021
+    name: Cleartext PAN sent via end-user messaging (email)
+    description: PCI DSS requires PAN to be secured with strong cryptography whenever sent via end-user
+      messaging. Internal recipients included. S/MIME/PGP-encrypted mail is uninspectable and does not match.
+    severity: medium
+    action: quarantine
+    channels: [email]
+    when: {identifiers: [pci_card], min_matches: 1}
+    compliance: ["PCI-DSS-4.0.1:4.2.2"]
+
+  - id: R-AI-022
+    name: Payment, identity or credential data submitted to a website or AI service
+    description: Browser upload, paste, web-form submission or AI prompt inspected on the PC BEFORE submission
+      (extension + agent). External destinations only.
+    severity: high
+    action: block
+    channels: [endpoint]
+    when: {identifiers: [pci_card, us_ssn, pk_cnic, my_mykad, credentials, pci_track_data], min_matches: 1,
+           event_types: [browser_upload, browser_paste, browser_form, ai_prompt]}
+    scope: {external_only: true}
+    compliance: ["PCI-DSS-4.0.1:4.2.1", "PCI-DSS-4.0.1:12.5.2"]
+
+  - id: R-AI-023
+    name: Confidential business content or customer records pasted into an AI service
+    description: The user may continue only with a business justification (recorded with the incident).
+    severity: medium
+    action: justify
+    channels: [endpoint]
+    when: {identifiers: [confidential_keywords, confidential_labels, customer_accounts, iban], min_matches: 1,
+           event_types: [ai_prompt, browser_paste, browser_upload, browser_form]}
+    scope: {external_only: true}
+
+  - id: R-EP-024
+    name: Sensitive data copied to a network share outside the approved shares
+    severity: medium
+    action: warn
+    channels: [endpoint]
+    when: {identifiers: [pci_card, us_ssn, pk_cnic, credentials, customer_accounts], min_matches: 1,
+           event_types: [network_share_copy]}
+    scope: {exclude_destinations: ["fs-finance.acme.example", "fs-hr.acme.example"]}
+
+  - id: R-EP-025
+    name: Sensitive data saved to a personal cloud-sync folder (Dropbox, personal OneDrive, iCloud, Box)
+    description: Detected when the file lands in the sync folder; the sync client may upload it within
+      seconds, so enforcement removes it after write and the outcome says so.
+    severity: high
+    action: quarantine
+    channels: [endpoint]
+    when: {identifiers: [pci_card, us_ssn, pk_cnic, credentials, customer_accounts, confidential_labels], min_matches: 1,
+           event_types: [cloud_sync_copy]}
+    scope: {external_only: true}
+
+  - id: R-EP-026
+    name: Document printed to a file (Print to PDF / XPS) or printer outside the print-server
+    description: Print jobs are audited from the Windows spooler (document name, printer, pages - metadata only).
+    severity: low
+    action: alert
+    channels: [endpoint]
+    when: {event_types: [print_job]}
+    scope: {destinations: ["*print to pdf*", "*xps document writer*", "*onenote*", "*fax*"]}
+
+  - id: R-ID-027
+    name: Passport data (machine-readable zone) sent outside the organization
+    severity: high
+    action: block
+    channels: [network, email, endpoint, cloud]
+    when: {identifiers: [passport_mrz], min_matches: 1}
+    scope: {external_only: true}
+
+  - id: R-SRC-028
+    name: Source code leaving the organization
+    description: Ten or more code lines (density-gated). Endpoint users may continue with an IT override code.
+    severity: medium
+    action: block_override
+    channels: [network, email, endpoint, cloud]
+    when: {identifiers: [source_code], min_matches: 10}
+    scope: {external_only: true}
+
+  - id: R-HR-029
+    name: Payroll / payslip data sent outside the organization
+    severity: high
+    action: block
+    channels: [network, email, endpoint, cloud]
+    when: {identifiers: [payroll], min_matches: 3}
+    scope: {external_only: true, exclude_groups: [hr-payroll]}
+
+  - id: R-PII-030
+    name: Customer record list (10+ rows of personal data) sent outside the organization
+    severity: high
+    action: block
+    channels: [network, email, endpoint, cloud]
+    when: {identifiers: [customer_records], min_matches: 10}
+    scope: {external_only: true}
+
+  - id: R-EP-031
+    name: Sensitive data copied out of a remote-desktop session to the RDP client device
+    description: Text copied inside an RDP session with clipboard redirection becomes available on the client
+      PC (often unmanaged). Inspected by dlp-clipguard.exe at copy time; enforcement takes the text off the
+      clipboard before it can be pasted on the client, and puts it back only after a valid IT override code.
+    severity: high
+    action: block_override
+    channels: [endpoint]
+    when: {identifiers: [pci_card, pci_track_data, us_ssn, pk_cnic, my_mykad, iban, credentials, customer_accounts,
+                         customer_records, passport_mrz, confidential_labels, confidential_keywords], min_matches: 1,
+           event_types: [rdp_clipboard]}
+    scope: {external_only: true}
+
+  - id: R-EP-032
+    name: Bulk payment or identity data copied to the clipboard (audit)
+    description: Five or more card numbers / national IDs copied at once on a managed PC. Copying one value is
+      normal work (call centres), so this is audit only; where it is pasted is covered by the browser, AI and
+      file channels.
+    severity: low
+    action: alert
+    channels: [endpoint]
+    when: {identifiers: [pci_card, us_ssn, pk_cnic, my_mykad, passport_mrz], min_matches: 5,
+           event_types: [clipboard_copy]}
+
+exceptions:
+  - id: EX-001
+    rule: R-FIN-004
+    owner: frank@acme.example
+    justification: Month-end settlement files sent to partner bank over approved mail route (CHG-4411)
+    ticket: CHG-4411
+    starts: 2026-11-01T00:00:00Z
+    expires: 2026-12-31T00:00:00Z
+    scope: {groups: [finance], destinations: [partnerbank.example]}
+
+  - id: EX-002
+    rule: R-CRED-005
+    owner: grace@acme.example
+    justification: Vendor support session needed a sanitized config bundle (CHG-3902) - EXPIRED example
+    ticket: CHG-3902
+    starts: 2026-10-01T00:00:00Z
+    expires: 2026-10-31T00:00:00Z
+    scope: {users: [bob@acme.example]}
+
+  - id: EX-003
+    rule: R-CLOUD-014
+    owner: grace@acme.example
+    justification: Sales collateral shared with anyone-links for the regional trade show (CHG-5120)
+    ticket: CHG-5120
+    starts: 2026-11-15T00:00:00Z
+    expires: 2026-12-20T00:00:00Z
+    scope: {groups: [sales]}

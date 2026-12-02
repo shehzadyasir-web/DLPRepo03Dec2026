@@ -1,0 +1,19 @@
+# Azure: AKS + application routing add-on (managed NGINX, Key Vault TLS cert) + Azure Database for PostgreSQL
+# Flexible Server (private) + Key Vault via Workload Identity.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: dlp            # overlays must set it too: base transformers do not reach resources added here
+resources: [../../base, secretstore.yaml, externalsecret.yaml]
+images:
+  - {name: dlp, newName: AZURE_ACR_NAME.azurecr.io/dlp, newTag: "0.3.0"}
+patches:
+  - target: {kind: Ingress, name: dlp}
+    patch: |-
+      - op: replace
+        path: /spec/ingressClassName
+        value: webapprouting.kubernetes.azure.com
+      - op: add
+        path: /metadata/annotations
+        value:
+          kubernetes.azure.com/tls-cert-keyvault-uri: https://AZURE_KEY_VAULT_NAME.vault.azure.net/certificates/dlp-tls
+          nginx.ingress.kubernetes.io/force-ssl-redirect: "true"

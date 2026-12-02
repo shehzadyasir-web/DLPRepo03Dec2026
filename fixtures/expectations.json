@@ -1,0 +1,315 @@
+{
+  "C-001": {
+    "rules": [
+      "R-CLOUD-017",
+      "R-CRED-005"
+    ],
+    "why": "credentials uploaded to a personal (unsanctioned) OneDrive"
+  },
+  "C-002": {
+    "rules": [],
+    "why": "sensitive data in the sanctioned corporate SharePoint - allowed"
+  },
+  "C-003": {
+    "rules": [
+      "R-FIN-004"
+    ],
+    "why": "IBAN shared externally; EX-001 covers partnerbank only"
+  },
+  "C-004": {
+    "rules": [
+      "R-CLOUD-014",
+      "R-PII-002",
+      "R-PII-003"
+    ],
+    "why": "6 national IDs behind an anyone-with-the-link share"
+  },
+  "C-005": {
+    "rules": [],
+    "why": "anyone-link by sales: suppressed by active exception EX-003"
+  },
+  "C-006": {
+    "rules": [
+      "R-PCI-001"
+    ],
+    "why": "card number posted to a Slack Connect channel with an external partner"
+  },
+  "C-007": {
+    "rules": [
+      "R-CLOUD-016"
+    ],
+    "why": "2 GB / 1,200 files downloaded to an unmanaged device"
+  },
+  "C-008": {
+    "rules": [],
+    "why": "large download to a managed device"
+  },
+  "C-009": {
+    "rules": [
+      "R-CLOUD-015"
+    ],
+    "why": "S3 bucket made public"
+  },
+  "C-010": {
+    "rules": [
+      "R-PCI-001",
+      "R-PCI-020"
+    ],
+    "why": "card numbers in a now-public bucket (also PAN outside CDE)"
+  },
+  "C-011": {
+    "rules": [],
+    "why": "sensitive data in a sanctioned private container"
+  },
+  "C-012": {
+    "rules": [
+      "R-CONF-006"
+    ],
+    "why": "confidential doc copied to an unsanctioned (personal) bucket"
+  },
+  "C-013": {
+    "rules": [
+      "R-CLOUD-018"
+    ],
+    "why": "encrypted archive in a public OSS bucket - cannot inspect"
+  },
+  "C-014": {
+    "rules": [],
+    "why": "shared internally only"
+  },
+  "C-015": {
+    "rules": [],
+    "why": "FALSE-POSITIVE probe shared externally"
+  },
+  "C-017": {
+    "rules": [
+      "R-CONF-006"
+    ],
+    "why": "'Highly Confidential' label shared externally (metadata only)"
+  },
+  "C-018": {
+    "rules": [],
+    "why": "PCI: PAN inside the defined CDE bucket - expected location, no incident"
+  },
+  "C-019": {
+    "rules": [
+      "R-PCI-020"
+    ],
+    "why": "PCI 12.10.7: PAN in a sanctioned but non-CDE container"
+  },
+  "D-001": {
+    "rules": [],
+    "why": "approved device for alice"
+  },
+  "D-002": {
+    "rules": [
+      "R-EP-011"
+    ],
+    "why": "same device, but approval is scoped to alice"
+  },
+  "D-003": {
+    "rules": [
+      "R-EP-011"
+    ],
+    "why": "unknown USB stick"
+  },
+  "D-004": {
+    "rules": [
+      "R-PCI-001",
+      "R-PCI-020"
+    ],
+    "why": "card numbers copied to unapproved USB (PAN stored outside CDE)"
+  },
+  "D-005": {
+    "rules": [],
+    "why": "national IDs to company-approved encrypted USB"
+  },
+  "D-006": {
+    "rules": [
+      "R-EP-012"
+    ],
+    "why": "50 MB file, content not extracted, to unapproved USB"
+  },
+  "D-007": {
+    "rules": [
+      "R-EP-011"
+    ],
+    "why": "phone (MTP) connected"
+  },
+  "D-008": {
+    "rules": [
+      "R-EP-012"
+    ],
+    "why": "Linux MTP: agent cannot read content -> only size rule fires (coverage gap)"
+  },
+  "D-009": {
+    "rules": [
+      "R-EP-013"
+    ],
+    "why": "encrypted file to unapproved USB"
+  },
+  "D-010": {
+    "rules": [
+      "R-CONF-006"
+    ],
+    "why": "'Restricted' label from file metadata, no content needed"
+  },
+  "D-012": {
+    "rules": [
+      "R-CONF-006"
+    ],
+    "why": "document fingerprint match (hash only)"
+  },
+  "D-013": {
+    "rules": [],
+    "why": "FALSE-POSITIVE probe: Luhn-invalid number"
+  },
+  "D-014": {
+    "rules": [
+      "R-PCI-019",
+      "R-PCI-020"
+    ],
+    "why": "PCI: PAN + CVV2 on an approved (non-CDE) drive: SAD must never be stored; PAN outside CDE"
+  },
+  "E-001": {
+    "rules": [
+      "R-PCI-001",
+      "R-PCI-021"
+    ],
+    "why": "cards to personal mailbox (also PCI 4.2.2: PAN by messaging)"
+  },
+  "E-002": {
+    "rules": [],
+    "why": "R-FIN-004 suppressed by active exception EX-001 (finance -> partnerbank)"
+  },
+  "E-003": {
+    "rules": [
+      "R-FIN-004"
+    ],
+    "why": "same destination but sender not in finance: exception does not cover"
+  },
+  "E-004": {
+    "rules": [],
+    "why": "internal recipient only"
+  },
+  "E-005": {
+    "rules": [
+      "R-EMAIL-010"
+    ],
+    "why": "password-protected archive member cannot be inspected"
+  },
+  "E-006": {
+    "rules": [
+      "R-FIN-004"
+    ],
+    "why": "EDM customer accounts found two archive levels deep"
+  },
+  "E-007": {
+    "rules": [
+      "R-CONF-006"
+    ],
+    "why": "MIP 'Confidential' label + keyword inside DOCX"
+  },
+  "E-008": {
+    "rules": [],
+    "why": "FALSE-POSITIVE probe: tracking/invoice numbers, redacted secrets"
+  },
+  "E-009": {
+    "rules": [
+      "R-CRED-005"
+    ],
+    "why": "private key; external recipient only in Bcc (envelope)"
+  },
+  "E-011": {
+    "rules": [
+      "R-EMAIL-010"
+    ],
+    "why": "PDF without a text layer and no OCR text: reported as uninspectable"
+  },
+  "E-012": {
+    "rules": [
+      "R-PCI-021"
+    ],
+    "why": "PCI 4.2.2: cleartext PAN by email, internal recipient too"
+  },
+  "N-001": {
+    "rules": [
+      "R-PCI-001"
+    ],
+    "why": "card numbers uploaded to personal cloud"
+  },
+  "N-002": {
+    "rules": [
+      "R-CRED-005"
+    ],
+    "why": "credentials to paste site; EX-002 expired so it does not apply"
+  },
+  "N-003": {
+    "rules": [],
+    "why": "internal destination - allowed"
+  },
+  "N-004": {
+    "rules": [],
+    "why": "FALSE-POSITIVE probe: Luhn-invalid numbers, invalid SSNs, placeholder password, bad date"
+  },
+  "N-005": {
+    "rules": [
+      "R-NET-007"
+    ],
+    "why": "25 MB upload over TLS that is not decrypted: uninspectable"
+  },
+  "N-006": {
+    "rules": [],
+    "why": "uninspectable but below 1 MB threshold"
+  },
+  "N-007": {
+    "rules": [
+      "R-NET-007"
+    ],
+    "why": "QUIC session: firewall sees it, proxy cannot inspect"
+  },
+  "N-008": {
+    "rules": [
+      "R-NET-008"
+    ],
+    "why": "120 MB to unapproved host (metadata only)"
+  },
+  "N-009": {
+    "rules": [],
+    "why": "large transfer to approved destination"
+  },
+  "N-010": {
+    "rules": [
+      "R-NET-009"
+    ],
+    "why": "high-entropy long DNS label: tunnelling heuristic"
+  },
+  "N-011": {
+    "rules": [],
+    "why": "normal DNS"
+  },
+  "N-013": {
+    "rules": [
+      "R-CONF-006"
+    ],
+    "why": "confidential marking + 'Project Falcon' to competitor domain"
+  },
+  "N-014": {
+    "rules": [],
+    "why": "single national ID by hr-payroll: R-PII-003 scoped out for hr-payroll"
+  },
+  "N-015": {
+    "rules": [
+      "R-PII-002",
+      "R-PII-003"
+    ],
+    "why": "6 national IDs to external marketplace"
+  },
+  "N-016": {
+    "rules": [
+      "R-PCI-001",
+      "R-PCI-019"
+    ],
+    "why": "PCI: full track data (SAD) in a POS log sent to a vendor"
+  }
+}

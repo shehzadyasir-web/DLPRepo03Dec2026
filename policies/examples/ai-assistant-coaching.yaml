@@ -1,0 +1,20 @@
+# AI domains come from endpoint.browser.ai_domains. Merged into rules:
+rules:
+  - id: R-AI-101
+    name: Internal-only material pasted into an AI assistant - warn
+    severity: low
+    action: warn
+    channels: [endpoint]
+    when: {identifiers: [confidential_keywords, confidential_labels], min_matches: 1, event_types: [ai_prompt]}
+  - id: R-AI-102
+    name: Source code into an AI assistant - justify
+    severity: medium
+    action: justify
+    channels: [endpoint]
+    when: {identifiers: [source_code], min_matches: 10, event_types: [ai_prompt, browser_paste]}
+  - id: R-AI-103
+    name: Passport data into an AI assistant - block
+    severity: high
+    action: block
+    channels: [endpoint]
+    when: {identifiers: [passport_mrz], min_matches: 1, event_types: [ai_prompt, browser_paste, browser_upload, browser_form]}

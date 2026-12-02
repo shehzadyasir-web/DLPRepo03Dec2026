@@ -1,0 +1,31 @@
+From: erin@acme.example
+To: analyst@competitor.example
+Subject: deck
+Message-ID: <E-007@acme.example>
+Date: Fri, 20 Nov 2026 10:30:00 +0000
+msip_labels: MSIP_Label_1111_Enabled=true; MSIP_Label_1111_Name=Confidential;
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="===============1552781082227448353=="
+
+--===============1552781082227448353==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+see attached
+
+--===============1552781082227448353==
+Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="falcon.docx"
+MIME-Version: 1.0
+
+UEsDBBQAAAAIAABQdF3HHBc8CgAAAAgAAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbLMJqSxILda3
+AwBQSwMEFAAAAAgAAFB0XV6V0zmvAAAABgEAABEAAAB3b3JkL2RvY3VtZW50LnhtbG2PMQvCMBSE
+/0rIblMdREpbN2cHdY9JrNHkvfBeauu/lwgiiMt3w3F3XLudYxAPR+wROrmsaikcGLQehk4eD7vF
+Rm77dmosmjE6yGKOAbiZOnnNOTVKsbm6qLnC5GCO4YIUdeYKaVATkk2ExjF7GGJQq7peq6g9yFJ5
+RvssmgqoIPd7wpszWex0MAjijJqssM7cW1XsQnoz/SZPOow6ewRhPZuRy6E/IfXZVd9P/QtQSwEC
+FAMUAAAACAAAUHRdxxwXPAoAAAAIAAAAEwAAAAAAAAAAAAAAgAEAAAAAW0NvbnRlbnRfVHlwZXNd
+LnhtbFBLAQIUAxQAAAAIAABQdF1eldM5rwAAAAYBAAARAAAAAAAAAAAAAACAATsAAAB3b3JkL2Rv
+Y3VtZW50LnhtbFBLBQYAAAAAAgACAIAAAAAZAQAAAAA=
+
+--===============1552781082227448353==--

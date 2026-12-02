@@ -1,0 +1,10 @@
+From: alice@acme.example
+To: someone@personal-mail.example
+Subject: for you
+Message-ID: <E-001@acme.example>
+Date: Fri, 20 Nov 2026 10:01:00 +0000
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+MIME-Version: 1.0
+
+Here are the cards: 4111 1111 1111 1111 and 378282246310005

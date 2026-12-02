@@ -1,0 +1,190 @@
+{
+  "schemas": [
+    "urn:ietf:params:scim:api:messages:2.0:ListResponse"
+  ],
+  "totalResults": 11,
+  "note": "synthetic SCIM 2.0 dump of the same users as directory.json; not a live tenant export",
+  "Resources": [
+    {
+      "schemas": [
+        "urn:ietf:params:scim:schemas:core:2.0:User"
+      ],
+      "id": "user-1",
+      "userName": "alice@acme.example",
+      "active": true,
+      "emails": [
+        {
+          "value": "alice@acme.example",
+          "type": "work",
+          "primary": true
+        }
+      ],
+      "groups": [
+        {
+          "display": "finance"
+        }
+      ]
+    },
+    {
+      "schemas": [
+        "urn:ietf:params:scim:schemas:core:2.0:User"
+      ],
+      "id": "user-2",
+      "userName": "bob@acme.example",
+      "active": true,
+      "emails": [
+        {
+          "value": "bob@acme.example",
+          "type": "work",
+          "primary": true
+        }
+      ],
+      "groups": [
+        {
+          "display": "engineering"
+        }
+      ]
+    },
+    {
+      "schemas": [
+        "urn:ietf:params:scim:schemas:core:2.0:User"
+      ],
+      "id": "user-3",
+      "userName": "carol@acme.example",
+      "active": true,
+      "emails": [
+        {
+          "value": "carol@acme.example",
+          "type": "work",
+          "primary": true
+        }
+      ],
+      "groups": [
+        {
+          "display": "hr"
+        },
+        {
+          "display": "hr-payroll"
+        }
+      ]
+    },
+    {
+      "schemas": [
+        "urn:ietf:params:scim:schemas:core:2.0:User"
+      ],
+      "id": "user-4",
+      "userName": "dave@acme.example",
+      "active": true,
+      "emails": [
+        {
+          "value": "dave@acme.example",
+          "type": "work",
+          "primary": true
+        }
+      ],
+      "groups": [
+        {
+          "display": "contractors"
+        }
+      ]
+    },
+    {
+      "schemas": [
+        "urn:ietf:params:scim:schemas:core:2.0:User"
+      ],
+      "id": "user-5",
+      "userName": "erin@acme.example",
+      "active": true,
+      "emails": [
+        {
+          "value": "erin@acme.example",
+          "type": "work",
+          "primary": true
+        }
+      ],
+      "groups": [
+        {
+          "display": "sales"
+        }
+      ]
+    },
+    {
+      "schemas": [
+        "urn:ietf:params:scim:schemas:core:2.0:Group"
+      ],
+      "id": "group-1",
+      "displayName": "finance",
+      "members": [
+        {
+          "value": "alice@acme.example",
+          "type": "User"
+        }
+      ]
+    },
+    {
+      "schemas": [
+        "urn:ietf:params:scim:schemas:core:2.0:Group"
+      ],
+      "id": "group-2",
+      "displayName": "engineering",
+      "members": [
+        {
+          "value": "bob@acme.example",
+          "type": "User"
+        }
+      ]
+    },
+    {
+      "schemas": [
+        "urn:ietf:params:scim:schemas:core:2.0:Group"
+      ],
+      "id": "group-3",
+      "displayName": "hr",
+      "members": [
+        {
+          "value": "carol@acme.example",
+          "type": "User"
+        }
+      ]
+    },
+    {
+      "schemas": [
+        "urn:ietf:params:scim:schemas:core:2.0:Group"
+      ],
+      "id": "group-4",
+      "displayName": "hr-payroll",
+      "members": [
+        {
+          "value": "carol@acme.example",
+          "type": "User"
+        }
+      ]
+    },
+    {
+      "schemas": [
+        "urn:ietf:params:scim:schemas:core:2.0:Group"
+      ],
+      "id": "group-5",
+      "displayName": "contractors",
+      "members": [
+        {
+          "value": "dave@acme.example",
+          "type": "User"
+        }
+      ]
+    },
+    {
+      "schemas": [
+        "urn:ietf:params:scim:schemas:core:2.0:Group"
+      ],
+      "id": "group-6",
+      "displayName": "sales",
+      "members": [
+        {
+          "value": "erin@acme.example",
+          "type": "User"
+        }
+      ]
+    }
+  ]
+}

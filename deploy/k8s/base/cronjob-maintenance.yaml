@@ -1,0 +1,48 @@
+# Daily: retention purge, PCI housekeeping (disable accounts inactive 90 days - 8.2.6; crypto-shred full-PAN
+# evidence past pan_evidence_days - 3.2.1), then audit-chain verification (job fails -> alert on failed Jobs).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: dlp-maintenance
+spec:
+  schedule: "17 2 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels: {app: dlp, component: maintenance}
+        spec:
+          restartPolicy: Never
+          serviceAccountName: dlp
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: maintenance
+              image: dlp
+              command: ["/bin/sh", "-c", "dlp-entrypoint purge && dlp-entrypoint maintenance && dlp-entrypoint verify-audit"]
+              envFrom:
+                - configMapRef: {name: dlp-config}
+                - secretRef: {name: dlp-secrets}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: ["ALL"]}
+              resources:
+                requests: {cpu: 100m, memory: 256Mi}
+                limits: {memory: 512Mi}
+              volumeMounts:
+                - {name: tmp, mountPath: /tmp}
+                - {name: db-ca, mountPath: /etc/dlp/db-ca, readOnly: true}
+          volumes:
+            - name: tmp
+              emptyDir: {}
+            - name: db-ca
+              configMap: {name: dlp-db-ca, optional: true}

@@ -1,0 +1,15 @@
+rules:
+  - id: R-SRC-101
+    name: Source code to USB or personal cloud sync - block with IT override
+    severity: high
+    action: block_override
+    channels: [endpoint]
+    when: {identifiers: [source_code], min_matches: 10, event_types: [file_copy, cloud_sync_copy]}
+    scope: {exclude_groups: [release-engineering], external_only: true}
+  - id: R-SRC-102
+    name: Secrets (keys, tokens, passwords) in files leaving the PC
+    severity: critical
+    action: block
+    channels: [endpoint, email, network, cloud]
+    when: {identifiers: [credentials], min_matches: 1}
+    scope: {external_only: true}

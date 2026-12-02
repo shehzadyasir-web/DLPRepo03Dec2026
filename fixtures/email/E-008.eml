@@ -1,0 +1,12 @@
+From: bob@acme.example
+To: support@vendor.example
+Subject: ticket 55120
+Message-ID: <E-008@acme.example>
+Date: Fri, 20 Nov 2026 10:35:00 +0000
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: quoted-printable
+MIME-Version: 1.0
+
+Tracking 1Z999AA10123456784, invoice 1234 5678 9012 3456, token: <redacted>, =
+password=3D********
+phone +60 3-1234 5678, build 2026-11-20-1234

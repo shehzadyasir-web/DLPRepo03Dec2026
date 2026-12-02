@@ -1,0 +1,24 @@
+# Default-deny for the namespace, then: ingress only to the web port; egress only DNS, PostgreSQL and HTTPS
+# (HTTPS is needed for the IdP's JWKS / discovery and cloud secret APIs). Tighten CIDRs per environment.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dlp-web
+spec:
+  podSelector:
+    matchLabels: {app: dlp}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{port: 8080, protocol: TCP}]
+  egress:
+    - ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    - ports: [{port: 5432, protocol: TCP}]
+    - ports: [{port: 443, protocol: TCP}]

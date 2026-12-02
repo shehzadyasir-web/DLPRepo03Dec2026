@@ -1,0 +1,28 @@
+{
+  "alice@acme.example": {
+    "groups": [
+      "finance"
+    ]
+  },
+  "bob@acme.example": {
+    "groups": [
+      "engineering"
+    ]
+  },
+  "carol@acme.example": {
+    "groups": [
+      "hr",
+      "hr-payroll"
+    ]
+  },
+  "dave@acme.example": {
+    "groups": [
+      "contractors"
+    ]
+  },
+  "erin@acme.example": {
+    "groups": [
+      "sales"
+    ]
+  }
+}

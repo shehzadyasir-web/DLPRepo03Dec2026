@@ -1,0 +1,24 @@
+From: alice@acme.example
+To: frank@acme.example
+Subject: server key
+Message-ID: <E-009@acme.example>
+Date: Fri, 20 Nov 2026 10:40:00 +0000
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="===============1430575666061480847=="
+
+--===============1430575666061480847==
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+key attached
+
+--===============1430575666061480847==
+Content-Type: application/x-pem-file
+Content-Transfer-Encoding: base64
+Content-Disposition: attachment; filename="server.pem"
+MIME-Version: 1.0
+
+LS0tLS1CRUdJTiBSU0EgUFJJVkFURSBLRVktLS0tLQpNSUlFb3dJQkFBS0NBUUVBMW4wdFIzYWxT
+eU50aDN0MWNLM3lNYXQzcjFhTAotLS0tLUVORCBSU0EgUFJJVkFURSBLRVktLS0tLQo=
+
+--===============1430575666061480847==--

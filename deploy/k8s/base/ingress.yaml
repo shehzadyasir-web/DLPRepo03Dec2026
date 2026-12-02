@@ -1,0 +1,21 @@
+# Cloud overlays set ingressClassName, TLS and load-balancer annotations.
+# Keep the console private (internal load balancer / VPN / IP allow-list) unless you have a reason not to.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: dlp
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [dlp.example.com]
+      secretName: dlp-tls
+  rules:
+    - host: dlp.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: dlp
+                port: {name: http}

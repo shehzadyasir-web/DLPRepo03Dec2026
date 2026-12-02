@@ -1,0 +1,4 @@
+# Channel settings (merged into channels.endpoint). Only with written approval, after a monitor-mode pilot:
+# when the server is unreachable and the cached bundle has expired, copies to unapproved devices are removed.
+channels:
+  endpoint: {mode: enforce, failure_mode: fail_closed}

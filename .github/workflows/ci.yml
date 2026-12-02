@@ -1,0 +1,105 @@
+# CI for the DLP solution. Runs on every push and pull request once the project is in a GitHub repository.
+# Jobs: server tests on SQLite + PostgreSQL, agent tests (Linux simulation + Windows), dependency audit and SBOM.
+# Code signing is deliberately not here yet (planned last); signed builds will add a release job.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: dlp
+          POSTGRES_PASSWORD: dlp-ci-pass      # throwaway CI database, not a secret
+          POSTGRES_DB: dlp_test
+        ports: ["55432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U dlp" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DLP_TEST_PG_URL: postgresql://dlp:dlp-ci-pass@127.0.0.1:55432/dlp_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agent/go.mod
+      - name: OCR / PDF tools
+        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-eng poppler-utils
+      - name: Install (pinned)
+        run: pip install -r requirements-lock.txt
+      - name: Playwright Chromium
+        # Branded google-chrome on the runner refuses --load-extension; extension tests need Chromium.
+        run: python -m playwright install chromium
+      - name: Tests (SQLite + PostgreSQL)
+        run: python -m pytest -q
+
+  agent-linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agent/go.mod
+      - working-directory: agent
+        run: |
+          test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+          go vet ./...
+          GOOS=windows GOARCH=amd64 go vet ./...
+          GOOS=windows GOARCH=386 go vet ./...
+          go test ./...
+
+  agent-windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agent/go.mod
+      - name: Go tests on real Windows APIs
+        working-directory: agent
+        run: go test ./...
+      - name: Build agent (unsigned until the signing step is added)
+        working-directory: agent
+        shell: pwsh
+        run: |
+          $env:CGO_ENABLED = '0'
+          foreach ($a in @(@('amd64','x64'), @('386','x86'), @('arm64','arm64'))) {
+            $env:GOARCH = $a[0]
+            go build -trimpath -ldflags "-s -w -X main.Version=ci-${{ github.run_number }}" -o "dist/dlp-agent-$($a[1]).exe" .
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-unsigned
+          path: agent/dist/*.exe
+
+  supply-chain:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agent/go.mod
+      - name: Known vulnerabilities in Python dependencies
+        run: pip install pip-audit && pip-audit -r requirements-lock.txt
+      - name: Known vulnerabilities in the Go agent
+        working-directory: agent
+        run: go install golang.org/x/vuln/cmd/govulncheck@latest && govulncheck ./...
+      - name: SBOM (CycloneDX JSON)
+        run: pip install -r requirements-lock.txt && python scripts/make_sbom.py --out sbom.cdx.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: sbom.cdx.json

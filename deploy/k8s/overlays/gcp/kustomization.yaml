@@ -1,0 +1,29 @@
+# GCP: GKE + GCE HTTP(S) load balancer (managed cert, Cloud Armor, IAP) + Cloud SQL for PostgreSQL (private IP)
+# + Secret Manager via Workload Identity.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: dlp            # overlays must set it too: base transformers do not reach resources added here
+resources: [../../base, secretstore.yaml, externalsecret.yaml, gke-lb.yaml]
+images:
+  - {name: dlp, newName: GCP_REGION-docker.pkg.dev/GCP_PROJECT_ID/dlp/dlp, newTag: "0.3.0"}
+patches:
+  - target: {kind: Ingress, name: dlp}
+    patch: |-
+      - op: remove
+        path: /spec/ingressClassName
+      - op: remove
+        path: /spec/tls
+      - op: add
+        path: /metadata/annotations
+        value:
+          kubernetes.io/ingress.class: gce
+          networking.gke.io/managed-certificates: dlp-cert
+          networking.gke.io/v1beta1.FrontendConfig: dlp-frontend
+          kubernetes.io/ingress.global-static-ip-name: dlp-ip
+  - target: {kind: Service, name: dlp}
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value:
+          cloud.google.com/neg: '{"ingress": true}'
+          cloud.google.com/backend-config: '{"default": "dlp-backend"}'
