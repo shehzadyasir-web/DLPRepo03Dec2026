@@ -141,7 +141,36 @@ def ocr_enabled() -> bool:
     return os.environ.get("DLP_OCR", "1") == "1" and shutil.which("tesseract") is not None
 
 
+def _extract_via_go_worker(name: str, data: bytes) -> Extracted | None:
+    url = os.environ.get("DLP_GO_WORKER_URL")
+    if not url:
+        return None
+    import base64
+    import json
+    import urllib.request
+    body = json.dumps({"filename": name, "data_base64": base64.b64encode(data).decode()}).encode()
+    req = urllib.request.Request(url.rstrip("/") + "/v1/extract", data=body,
+                                 headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+            got = json.loads(r.read())
+    except Exception as e:  # noqa: BLE001
+        return Extracted(None, f"worker error: {type(e).__name__}")
+    if got.get("text"):
+        return Extracted(got["text"], method=got.get("method") or "worker")
+    return Extracted(None, got.get("reason") or "worker returned no text")
+
+
 def extract(name: str, data: bytes) -> Extracted:
+    via_worker = _extract_via_go_worker(name, data)
+    if via_worker is not None and (via_worker.text is not None or via_worker.reason):
+        if via_worker.text is not None:
+            return via_worker
+        ext = os.path.splitext(name.lower())[1]
+        if via_worker.reason and "delegated" in via_worker.reason and ext in PDF_EXT | IMAGE_EXT:
+            pass  # fall through to local pdftotext/OCR
+        elif via_worker.reason and "delegated" not in (via_worker.reason or ""):
+            return via_worker
     ext = os.path.splitext(name.lower())[1]
     try:
         if ext in PDF_EXT:
