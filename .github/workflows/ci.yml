@@ -77,10 +77,34 @@ jobs:
             $env:GOARCH = $a[0]
             go build -trimpath -ldflags "-s -w -X main.Version=ci-${{ github.run_number }}" -o "dist/dlp-agent-$($a[1]).exe" .
           }
+      - name: WiX MSI (unsigned when no signing secret)
+        working-directory: deploy/agent/msi
+        shell: pwsh
+        run: |
+          Copy-Item ../../agent/dist/* ../../deploy/agent/ -ErrorAction SilentlyContinue
+          $stage = "$env:RUNNER_TEMP\dlp-msi-stage"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          foreach ($f in 'dlp-agent-x64.exe','SHA256SUMS') {
+            Copy-Item "..\..\agent\dist\$f" $stage -ErrorAction Stop
+          }
+          Copy-Item ..\Install-DLPAgent.ps1 $stage
+          dotnet tool install --global wix --version 5.0.2
+          $env:Path += ";$env:USERPROFILE\.dotnet\tools"
+          wix build Product.wxs -d "AgentSource=$stage" -o out/DLP-Agent.msi
+      - name: Authenticode sign MSI (optional)
+        if: ${{ secrets.CODESIGN_PFX_BASE64 != '' && secrets.CODESIGN_PASSWORD != '' }}
+        shell: pwsh
+        working-directory: deploy/agent/msi/out
+        run: |
+          $pfx = "$env:RUNNER_TEMP\codesign.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String('${{ secrets.CODESIGN_PFX_BASE64 }}'))
+          signtool sign /f $pfx /p '${{ secrets.CODESIGN_PASSWORD }}' /fd SHA256 /d "DLP Agent" DLP-Agent.msi
       - uses: actions/upload-artifact@v4
         with:
           name: agent-unsigned
-          path: agent/dist/*.exe
+          path: |
+            agent/dist/*.exe
+            deploy/agent/msi/out/DLP-Agent.msi
 
   secrets-scan:
     runs-on: ubuntu-24.04

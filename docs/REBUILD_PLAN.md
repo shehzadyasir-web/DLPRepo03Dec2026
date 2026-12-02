@@ -38,12 +38,11 @@
 
 **Explicitly not in Phase 0:** Go API split, MSI, mTLS, React console, SIEM durable outbox (Phases 1–2).
 
-## Phase 1 — device trust and packaging (next)
+## Phase 1 — device trust and packaging (branch `cursor/phase-1-msi-mtls-709a`)
 
-- Per-device **mTLS** (build on `dlp/device_tls.py`, `docs/DEVICE-IDENTITY.md`, `scripts/device_ca.py`)
-- **WiX v4 MSI** skeleton + `Install-DLPAgent.ps1` parity
-- CI: **optional** Authenticode signing when `CODESIGN_*` repository secrets exist; otherwise publish unsigned artifacts (as today)
-- Harden offline spool further if pilot finds gaps (Go `agent/client.go` already uses atomic spool writes)
+- **mTLS:** already implemented (`dlp/device_tls.py`, agent device identity, `tests/test_device_tls.py`); operate per `docs/DEVICE-IDENTITY.md`
+- **WiX v4 MSI:** `deploy/agent/msi/`, `docs/MSI-INSTALL.md`
+- CI: **optional** Authenticode on MSI when `CODESIGN_PFX_BASE64` + `CODESIGN_PASSWORD` secrets exist; otherwise unsigned MSI artifact
 
 ## Phase 2 — Go platform split
 
