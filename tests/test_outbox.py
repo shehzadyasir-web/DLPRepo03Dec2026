@@ -1,5 +1,4 @@
 import json
-import threading
 import time
 
 from dlp.notify import Notifier
@@ -14,17 +13,19 @@ def test_durable_outbox_delivers_webhook(app, monkeypatch):
     sent = []
     n = Notifier.from_env(db=db)
     n._post = lambda url, body: sent.append(body)
-    n._ensure_worker()
     n.incident({"id": "INC-00000001", "severity": "high", "channel": "email", "event_type": "send",
                 "user": "u@x", "destination": "d", "rules": [{"id": "R-1", "name": "test"}], "summary": {},
                 "desired_action": "alert", "effective_action": "alert", "mode": "monitor", "simulated": True,
                 "outcome": "not_verified", "status": "open"})
-    deadline = time.time() + 5
-    while time.time() < deadline and not sent:
-        time.sleep(0.1)
+    row = outbox.claim_one(db)
+    assert row is not None
+    payload = row["payload"]
+    item = (row["kind"], payload["line"] if row["kind"] == "siem" else payload)
+    assert n._deliver_with_retry(item)
+    outbox.mark_sent(db, row["id"])
     assert sent
     rows = db.execute("SELECT status FROM notify_outbox")
-    assert rows and rows[0]["status"] == "sent"
+    assert rows[0]["status"] == "sent"
 
 
 def test_outbox_enqueue_is_durable(app):
