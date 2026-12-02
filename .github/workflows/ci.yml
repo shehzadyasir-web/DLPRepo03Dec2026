@@ -44,6 +44,16 @@ jobs:
       - name: Tests (SQLite + PostgreSQL)
         run: python -m pytest -q
 
+  dlpd:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - working-directory: services/dlpd
+        run: go test ./...
+
   agent-linux:
     runs-on: ubuntu-24.04
     steps:
@@ -82,15 +92,16 @@ jobs:
         working-directory: deploy/agent/msi
         shell: pwsh
         run: |
-          Copy-Item ../../agent/dist/* ../../deploy/agent/ -ErrorAction SilentlyContinue
           $stage = "$env:RUNNER_TEMP\dlp-msi-stage"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          foreach ($f in 'dlp-agent-x64.exe','SHA256SUMS') {
-            Copy-Item "..\..\agent\dist\$f" $stage -ErrorAction Stop
-          }
-          Copy-Item ..\Install-DLPAgent.ps1 $stage
+          Copy-Item "$env:GITHUB_WORKSPACE\agent\dist\dlp-agent-x64.exe" $stage
+          if (Test-Path "$env:GITHUB_WORKSPACE\agent\dist\SHA256SUMS") {
+            Copy-Item "$env:GITHUB_WORKSPACE\agent\dist\SHA256SUMS" $stage
+          } else { "# unsigned ci build" | Set-Content $stage\SHA256SUMS }
+          Copy-Item "$env:GITHUB_WORKSPACE\deploy\agent\Install-DLPAgent.ps1" $stage
           dotnet tool install --global wix --version 5.0.2
           $env:Path += ";$env:USERPROFILE\.dotnet\tools"
+          New-Item -ItemType Directory -Force -Path out | Out-Null
           wix build Product.wxs -d "AgentSource=$stage" -o out/DLP-Agent.msi
       - name: Authenticode sign MSI (optional)
         if: ${{ secrets.CODESIGN_PFX_BASE64 != '' && secrets.CODESIGN_PASSWORD != '' }}

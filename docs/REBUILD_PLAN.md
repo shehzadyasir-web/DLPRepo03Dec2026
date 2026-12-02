@@ -44,11 +44,11 @@
 - **WiX v4 MSI:** `deploy/agent/msi/`, `docs/MSI-INSTALL.md`
 - CI: **optional** Authenticode on MSI when `CODESIGN_PFX_BASE64` + `CODESIGN_PASSWORD` secrets exist; otherwise unsigned MSI artifact
 
-## Phase 2 — Go platform split
+## Phase 2 — Go platform split (branch `cursor/phase-2-go-outbox-709a`)
 
-- Extract Flask ingest/policy routes into **Go** service; content workers for PDF/Office/archive
-- **PostgreSQL transactional outbox** for SIEM/webhook delivery (replace in-memory notifier queue)
-- Flask remains as shim or retires behind reverse proxy once parity tests pass
+- **`services/dlpd`:** Go health + `/v1/extract` worker; Flask uses `DLP_GO_WORKER_URL` when set
+- **`notify_outbox`** durable SIEM/webhook queue (`DLP_NOTIFY_DURABLE=1` with database)
+- Remaining Flask routes stay in Python until a later migration slice
 
 ## Phase 3 — console
 

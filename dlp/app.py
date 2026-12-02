@@ -108,7 +108,7 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     authn.device = agents.authenticate_device
     agents.pilot_lookup = svc.pilot_policy_for          # pilot policies per device group
     # SIEM / webhook / e-mail alerts (dlp/notify.py); off unless configured by environment variables
-    notify = notifier if notifier is not None else Notifier.from_env()
+    notify = notifier if notifier is not None else Notifier.from_env(db=db)
     if notify.enabled:
         svc.notifier = notify
         store.on_audit = notify.audit
