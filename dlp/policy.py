@@ -58,10 +58,20 @@ class Scope:
     outside_cde: bool = False        # PCI: the data's location is not one of pci.cde_locations
     device_groups: list[str] = field(default_factory=list)          # agent enrollment group (e.g. finance-pcs)
     exclude_device_groups: list[str] = field(default_factory=list)
+    # Phase 1 contextual conditions (competitor parity)
+    data_directions: list[str] = field(default_factory=list)        # inbound, outbound, internal
+    device_types: list[str] = field(default_factory=list)         # laptop, desktop, usb, server, mobile
+    protocols: list[str] = field(default_factory=list)              # smb, https, smtp, mtp, ...
+    encryption_states: list[str] = field(default_factory=list)      # encrypted, unencrypted, unknown
+    time_windows: list[dict] = field(default_factory=list)          # [{days, start, end, tz?}, ...]
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "Scope":
-        d = d or {}
+        d = dict(d or {})
+        # legacy alias
+        if "data_direction" in d and "data_directions" not in d:
+            v = d.pop("data_direction")
+            d["data_directions"] = [v] if isinstance(v, str) else list(v)
         unknown = set(d) - set(cls.__dataclass_fields__)
         if unknown:
             raise PolicyError(f"unknown scope keys: {sorted(unknown)}")
@@ -112,7 +122,45 @@ class Scope:
             return False
         if dg and dg in self.exclude_device_groups:
             return False
+        attrs = ev.attributes or {}
+        if self.data_directions:
+            ddir = (attrs.get("data_direction") or attrs.get("direction") or "").lower()
+            if ddir and ddir not in {x.lower() for x in self.data_directions}:
+                return False
+        if self.device_types:
+            dt = (attrs.get("device_type") or (ev.device or {}).get("type") or "").lower()
+            if dt and dt not in {x.lower() for x in self.device_types}:
+                return False
+        if self.protocols:
+            prot = (attrs.get("protocol") or "").lower()
+            if prot and prot not in {x.lower() for x in self.protocols}:
+                return False
+        if self.encryption_states:
+            enc = (attrs.get("encryption_state") or (ev.device or {}).get("encryption") or "unknown").lower()
+            if enc not in {x.lower() for x in self.encryption_states}:
+                return False
+        if self.time_windows and not _time_window_ok(ev.timestamp, self.time_windows):
+            return False
         return True
+
+
+def _time_window_ok(ts: str, windows: list[dict]) -> bool:
+    if not ts:
+        return False
+    try:
+        t = _parse_ts(ts)
+    except Exception:
+        return False
+    wd = t.strftime("%a").lower()[:3]
+    hm = t.strftime("%H:%M")
+    for w in windows:
+        days = [str(d).lower()[:3] for d in (w.get("days") or [])]
+        if days and wd not in days:
+            continue
+        start, end = str(w.get("start") or "00:00"), str(w.get("end") or "23:59")
+        if start <= hm <= end:
+            return True
+    return False
 
 
 def _ci(values) -> set[str]:
