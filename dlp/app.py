@@ -342,11 +342,25 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         return send_from_directory(root, name)
 
     if react:
+        @app.get("/assets/<path:asset_path>")
+        def react_assets(asset_path: str):
+            target = (web / "assets" / asset_path).resolve()
+            if not str(target).startswith(str(web.resolve())) or not target.is_file():
+                from flask import abort
+                abort(404)
+            return send_from_directory(web / "assets", asset_path)
+
         @app.get("/<path:spa_path>")
         def spa_shell(spa_path: str):
             if spa_path.startswith("api/") or spa_path == "favicon.ico":
                 from flask import abort
                 abort(404)
+            if spa_path.startswith("assets/"):
+                from flask import abort
+                abort(404)
+            static = (web / spa_path).resolve()
+            if str(static).startswith(str(web.resolve())) and static.is_file():
+                return send_from_directory(web, spa_path)
             return send_from_directory(web, "index.html")
 
     # ------------------------------------------------------------------ identity
@@ -775,6 +789,47 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     @auth("policy.approve", step_up=True)
     def emergency():
         return jsonify(active=svc.emergency_monitor(g.principal, body().get("reason", "")))
+
+    @app.get("/api/policy/custom-rules")
+    @auth("policy.read")
+    def custom_rules_list():
+        from . import custom_rules as cr
+        return jsonify(items=[cr.row_to_api(r) for r in store.list_custom_rules()])
+
+    @app.post("/api/policy/custom-rules")
+    @auth("policy.draft")
+    def custom_rules_create():
+        from . import custom_rules as cr
+        b = body()
+        b.setdefault("enabled", True)
+        out = svc.save_custom_rule(b, g.principal, b.get("comment", ""))
+        return jsonify(out), 201
+
+    @app.put("/api/policy/custom-rules/<rid>")
+    @auth("policy.draft")
+    def custom_rules_update(rid):
+        b = body()
+        b["id"] = rid
+        return jsonify(svc.save_custom_rule(b, g.principal, b.get("comment", "")))
+
+    @app.delete("/api/policy/custom-rules/<rid>")
+    @auth("policy.draft", step_up=True)
+    def custom_rules_delete(rid):
+        if not store.delete_custom_rule(rid):
+            return jsonify(error="not found"), 404
+        store.audit(g.principal.username, "custom_rule.delete", rid)
+        draft = svc.merge_custom_rules_draft(g.principal, f"remove custom rule {rid}")
+        return jsonify(deleted=rid, draft_version=draft)
+
+    @app.post("/api/policy/custom-rules/test")
+    @auth("policy.draft")
+    def custom_rules_test():
+        from . import custom_rules as cr
+        b = body()
+        text = str(b.get("text") or "")
+        if not text.strip():
+            raise ValueError("text required")
+        return jsonify(cr.test_rule(b.get("rule") or b, text))
 
     # ------------------------------------------------------------------ reports
     def report_params() -> ReportParams:

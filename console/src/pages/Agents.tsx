@@ -15,7 +15,7 @@ type Agent = {
   tamper_count?: number;
 };
 
-type AgentsResp = { items: Agent[]; summary: { total: number; active: number; stale: number } };
+type AgentsResp = { items: Agent[]; summary: { total?: number; active: number; stale: number } };
 
 export default function AgentsPage() {
   const [data, setData] = useState<AgentsResp | null>(null);
@@ -45,12 +45,12 @@ export default function AgentsPage() {
   return (
     <div>
       <PageHeader title="Agents">
-        <p className="muted">Endpoint agent fleet. Release promote/rollback and enrollment tokens use the same Flask JSON API until dlpd owns agent writes.</p>
+        <p className="muted">Endpoint agent fleet, release rings, and enrollment tokens.</p>
       </PageHeader>
       {err && <p style={{ color: "var(--danger)" }}>{err}</p>}
       {data?.summary && (
         <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap", marginBottom: "1rem" }}>
-          <div className="card"><Completion label="Total" value={data.summary.total} /></div>
+          <div className="card"><Completion label="Total" value={data.summary.total ?? data.items.length} /></div>
           <div className="card"><Completion label="Active" value={data.summary.active} /></div>
           <div className="card"><Completion label="Stale" value={data.summary.stale} /></div>
         </div>

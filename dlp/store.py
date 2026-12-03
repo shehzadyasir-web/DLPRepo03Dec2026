@@ -872,3 +872,39 @@ class Store:
 
     def gaps(self) -> list[dict]:
         return self.db.execute("SELECT * FROM coverage_gaps ORDER BY id DESC LIMIT 100")
+
+    # ------------------------------------------------------------------ custom rules
+    def list_custom_rules(self) -> list[dict]:
+        return self.db.execute("SELECT * FROM custom_rules ORDER BY id")
+
+    def get_custom_rule(self, rid: str) -> dict | None:
+        rows = self.db.execute("SELECT * FROM custom_rules WHERE id = ?", (rid,))
+        return rows[0] if rows else None
+
+    def upsert_custom_rule(self, rule: dict, actor: str) -> None:
+        with self.db.transaction():
+            self.db.execute(
+                """INSERT INTO custom_rules(id,name,enabled,rule_type,severity,action,channels_json,spec_json,
+                   scope_json,compliance_json,min_matches,updated_at,updated_by)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(id) DO UPDATE SET name=excluded.name, enabled=excluded.enabled,
+                   rule_type=excluded.rule_type, severity=excluded.severity, action=excluded.action,
+                   channels_json=excluded.channels_json, spec_json=excluded.spec_json, scope_json=excluded.scope_json,
+                   compliance_json=excluded.compliance_json, min_matches=excluded.min_matches,
+                   updated_at=excluded.updated_at, updated_by=excluded.updated_by""",
+                (rule["id"], rule["name"], int(rule.get("enabled", True)), rule["rule_type"], rule["severity"],
+                 rule["action"], json.dumps(rule["channels"]), json.dumps(rule["spec"]),
+                 json.dumps(rule.get("scope") or {}), json.dumps(rule.get("compliance") or []),
+                 int(rule.get("min_matches", 1)), utcnow(), actor))
+
+    def delete_custom_rule(self, rid: str) -> bool:
+        existed = self.get_custom_rule(rid)
+        if not existed:
+            return False
+        with self.db.transaction():
+            self.db.execute("DELETE FROM custom_rules WHERE id = ?", (rid,))
+        return True
+
+    def latest_event_by_channel(self) -> dict[str, str]:
+        rows = self.db.execute("SELECT channel, MAX(event_ts) AS ts FROM incidents GROUP BY channel")
+        return {r["channel"]: r["ts"] for r in rows if r.get("ts")}

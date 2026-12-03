@@ -267,7 +267,7 @@ class Database:
         tables = ["notify_outbox", "agent_request_nonces", "incident_content", "agent_releases",
                   "enrollment_tokens", "agent_requests", "agents", "console_sessions", "console_users", "comments",
                   "exception_hits", "ingest_buffer", "connector_state", "incidents", "audit_log", "policy_tests",
-                  "policy_versions", "coverage_gaps"]
+                  "policy_versions", "coverage_gaps", "custom_rules"]
         for t in tables:
             self.execute(f"DROP TABLE IF EXISTS {t}" + (" CASCADE" if self.dialect == "postgresql" else ""))
 

@@ -43,7 +43,7 @@ export default function HealthPage({ me }: { me: Me }) {
   return (
     <div>
       <PageHeader title="Health &amp; coverage">
-        <p className="muted">Connector posture, coverage matrix, and simulated enforcement chips (served by Flask; not yet in Go).</p>
+        <p className="muted">Connector posture and enforcement coverage matrix.</p>
       </PageHeader>
       {err && <p style={{ color: "var(--danger)" }}>{err}</p>}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(160px,1fr))", gap: "0.75rem", marginBottom: "1rem" }}>
@@ -108,7 +108,7 @@ export default function HealthPage({ me }: { me: Me }) {
         <div className="card">
           <h3>Coverage by channel</h3>
           {Object.entries(cov).map(([ch, raw]) => (
-            <details key={ch} style={{ marginBottom: "0.5rem" }}>
+            <details key={ch} open style={{ marginBottom: "0.5rem" }}>
               <summary><strong>{ch}</strong></summary>
               <pre style={{ whiteSpace: "pre-wrap", fontSize: "0.85rem" }}>{JSON.stringify(raw, null, 2)}</pre>
             </details>

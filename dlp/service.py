@@ -29,6 +29,7 @@ from .connectors import (CloudConnector, Connector, ConnectorUnavailable, EmailC
 from .detectors import redact, truncate_pan
 from .idfile import FileDirectory, load_identity_data, load_identity_files
 from .models import Channel, ContentPart, DlpEvent, Visibility
+from . import custom_rules as custom_rules_mod
 from .policy import CHANNEL_CAPABILITIES, Engine, Policy, PolicyError, PolicyService
 from .rbac import Principal
 from .store import Store
@@ -96,7 +97,9 @@ class DlpService:
         row = self.store.active_policy()
         if not row:
             raise RuntimeError("no active policy")
-        pol = Policy.from_yaml(row["yaml"], self.policy_dir)
+        raw = yaml.safe_load(row["yaml"])
+        custom_rules_mod.merge_into_raw(raw, [custom_rules_mod.row_to_api(r) for r in self.store.list_custom_rules()])
+        pol = Policy.from_dict(raw, self.policy_dir)
         pol.version = row["version"]
         return pol
 
@@ -298,10 +301,15 @@ class DlpService:
         for ch in self.connectors:
             self._sync_state(ch)
         depth = self.store.buffer_depth()
+        last_ev = self.store.latest_event_by_channel()
+        conns = []
+        for c in self.connectors.values():
+            h = vars(c.health())
+            if not h.get("last_event_at"):
+                h["last_event_at"] = last_ev.get(c.channel.value)
+            conns.append(h | {"channel": c.channel.value, "buffered_batches": depth.get(c.channel.value, 0)})
         return {
-            "connectors": [vars(c.health()) | {"channel": c.channel.value,
-                                               "buffered_batches": depth.get(c.channel.value, 0)}
-                           for c in self.connectors.values()],
+            "connectors": conns,
             "policy_service": {"available": not stale, "last_error": self.policy_service.last_error},
             "gaps": self.store.gaps(),
             "simulated_enforcement": True,
@@ -534,3 +542,24 @@ class DlpService:
         raw = yaml.safe_load(active["yaml"])
         raw.setdefault("exceptions", []).append(copy.deepcopy(exc))
         return self.submit_draft(yaml.safe_dump(raw, sort_keys=False), actor, comment or f"exception {exc.get('id')}")
+
+    def merge_custom_rules_draft(self, actor: Principal, comment: str) -> int:
+        """Bake enabled custom rules into a new policy draft (test + two-person approve to activate)."""
+        require(actor, "policy.draft")
+        active = self.store.active_policy()
+        if not active:
+            raise LifecycleError("no active policy")
+        raw = yaml.safe_load(active["yaml"])
+        custom_rules_mod.merge_into_raw(raw, [custom_rules_mod.row_to_api(r) for r in self.store.list_custom_rules()])
+        return self.submit_draft(yaml.safe_dump(raw, sort_keys=False), actor, comment)
+
+    def save_custom_rule(self, body: dict, actor: Principal, comment: str = "") -> dict:
+        require(actor, "policy.draft")
+        norm = custom_rules_mod.normalize_rule(body)
+        existed = self.store.get_custom_rule(norm["id"])
+        self.store.upsert_custom_rule(norm, actor.username)
+        self.store.audit(actor.username, "custom_rule.save", norm["id"], enabled=norm["enabled"],
+                         rule_type=norm["rule_type"])
+        draft = self.merge_custom_rules_draft(actor, comment or f"custom rule {norm['id']}")
+        self.store.audit(actor.username, "custom_rule.draft", norm["id"], draft_version=draft)
+        return {"rule": norm, "draft_version": draft, "created": existed is None}

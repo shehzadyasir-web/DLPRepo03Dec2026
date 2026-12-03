@@ -45,13 +45,14 @@ func resolveDist() string {
 
 func registerDir(mux *http.ServeMux, root string, spa bool) bool {
 	root = filepath.Clean(root)
-	fs := http.FileServer(http.Dir(root))
-	mux.HandleFunc("GET /assets/{path...}", func(w http.ResponseWriter, r *http.Request) {
-		r.URL.Path = "/assets/" + strings.TrimPrefix(r.URL.Path, "/assets/")
-		fs.ServeHTTP(w, r)
-	})
+	assetFS := http.FileServer(http.Dir(filepath.Join(root, "assets")))
+	mux.Handle("GET /assets/", http.StripPrefix("/assets/", assetFS))
 	mux.HandleFunc("GET /{path...}", func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/health" || strings.HasPrefix(r.URL.Path, "/v1/") {
+			http.NotFound(w, r)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/assets/") {
 			http.NotFound(w, r)
 			return
 		}

@@ -13,6 +13,7 @@ type UserRow = {
   disabled: boolean;
   mfa_enrolled: boolean;
   locked: boolean;
+  must_change_password?: boolean;
 };
 
 export default function UsersPage() {
@@ -40,8 +41,8 @@ export default function UsersPage() {
   async function createUser(e: FormEvent) {
     e.preventDefault();
     setMsg("");
-  try {
-      await api("/api/admin/users", {
+    try {
+      const res = await api<{ temporary_password?: string; note?: string }>("/api/admin/users", {
         method: "POST",
         body: JSON.stringify({
           username: username.trim(),
@@ -49,11 +50,24 @@ export default function UsersPage() {
           channels: channels.split(",").map((x) => x.trim()).filter(Boolean),
         }),
       });
-      setMsg(`Created ${username}`);
+      setMsg(`Created ${username}. ${res.note || ""}`);
       setUsername("");
       reload();
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : "Create failed");
+    }
+  }
+
+  async function action(u: string, act: string) {
+    setErr("");
+    setMsg("");
+    try {
+      const res = await api<{ temporary_password?: string }>(`/api/admin/users/${encodeURIComponent(u)}/${act}`, { method: "POST" });
+      if (res.temporary_password) setMsg(`Temporary password issued for ${u} (share out-of-band).`);
+      else setMsg(`${act.replace("-", " ")} applied to ${u}.`);
+      reload();
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : "Action failed");
     }
   }
 
@@ -64,12 +78,13 @@ export default function UsersPage() {
   return (
     <div>
       <PageHeader title="Users &amp; MFA">
-        <p className="muted">Console accounts, lockout state, and access review — admin API remains on Flask until Go port is complete.</p>
+        <p className="muted">Console accounts, MFA enrollment, and lockout recovery.</p>
       </PageHeader>
       {err && <p style={{ color: "var(--danger)" }}>{err}</p>}
       {msg && <p className="muted">{msg}</p>}
       <form className="card" style={{ marginBottom: "1rem" }} onSubmit={createUser}>
         <h3 style={{ marginTop: 0 }}>Create user</h3>
+        <p className="muted">New users receive a temporary password and must change it and enroll TOTP at first sign-in.</p>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem" }}>
           <input required value={username} onChange={(e) => setUsername(e.target.value)} placeholder="username@org.example" />
           <input value={channels} onChange={(e) => setChannels(e.target.value)} placeholder="channels (optional, comma-separated)" style={{ flex: "1 1 12rem" }} />
@@ -93,6 +108,7 @@ export default function UsersPage() {
               <th>Channels</th>
               <th>MFA</th>
               <th>Status</th>
+              <th>Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -101,8 +117,16 @@ export default function UsersPage() {
                 <td>{u.username}</td>
                 <td>{u.roles.join(", ")}</td>
                 <td className="muted">{u.channels.length ? u.channels.join(", ") : "all"}</td>
-                <td>{u.mfa_enrolled ? "enrolled" : "—"}</td>
+                <td>{u.mfa_enrolled ? "enrolled" : u.must_change_password ? "pending first login" : "not enrolled"}</td>
                 <td>{u.disabled ? "disabled" : u.locked ? "locked" : "ok"}</td>
+                <td style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
+                  <button type="button" className="secondary" onClick={() => action(u.username, "reset-mfa")}>Reset MFA</button>
+                  <button type="button" className="secondary" onClick={() => action(u.username, "reset-password")}>Reset password</button>
+                  <button type="button" className="secondary" onClick={() => action(u.username, "unlock")}>Unlock</button>
+                  <button type="button" className="secondary" onClick={() => action(u.username, u.disabled ? "enable" : "disable")}>
+                    {u.disabled ? "Enable" : "Disable"}
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>

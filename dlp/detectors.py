@@ -332,6 +332,21 @@ def detect_customer_records(text: str) -> list[str]:
 
 # --------------------------------------------------------------------------- dictionaries
 
+def make_pattern_detector(pattern: str) -> Callable[[str], list[str]]:
+    """Compile admin-supplied pattern with ReDoS guard (see dlp.custom_rules.validate_pattern)."""
+    from . import custom_rules as cr
+
+    pat = re.compile(cr.validate_pattern(pattern))
+
+    def _detect(text: str) -> list[str]:
+        if len(text) > 2_000_000:
+            text = text[:2_000_000]
+        with cr._regex_timeout(cr.PATTERN_TIMEOUT_S):
+            return pat.findall(text)[:100]
+
+    return _detect
+
+
 def make_keyword_detector(keywords: Iterable[str]) -> Callable[[str], list[str]]:
     pats = [re.compile(r"(?i)\b" + re.escape(k) + r"\b") for k in keywords]
 

@@ -8,15 +8,30 @@ type ActivePolicy = {
   name: string;
   stale?: boolean;
   channels: Record<string, { mode: string; failure_mode: string }>;
-  rules: { id: string; name: string; severity: string; action: string; channels: string[] }[];
+  rules: { id: string; name: string; severity: string; action: string; channels: string[]; enabled?: boolean }[];
   exceptions: { id: string; rule: string; owner: string; ticket?: string; expires: string; starts: string; justification?: string }[];
 };
 
 type VersionRow = { version: number; status: string; author: string; created_at: string; comment?: string };
 
+type CustomRule = {
+  id: string;
+  name: string;
+  enabled: boolean;
+  rule_type: string;
+  severity: string;
+  action: string;
+  channels: string[];
+  spec: Record<string, unknown>;
+  min_matches?: number;
+};
+
+const RULE_TYPES = ["regex", "keywords", "file_type", "data_id"];
+
 export default function PolicyPage({ me }: { me: Me }) {
   const [active, setActive] = useState<ActivePolicy | null>(null);
   const [versions, setVersions] = useState<VersionRow[]>([]);
+  const [custom, setCustom] = useState<CustomRule[]>([]);
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
 
@@ -28,6 +43,8 @@ export default function PolicyPage({ me }: { me: Me }) {
       if (can(me, "policy.read")) {
         const v = await api<{ versions: VersionRow[] }>("/api/policy/versions");
         setVersions(v.versions);
+        const cr = await api<{ items: CustomRule[] }>("/api/policy/custom-rules").catch(() => ({ items: [] }));
+        setCustom(cr.items);
       }
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Failed to load policy");
@@ -41,7 +58,7 @@ export default function PolicyPage({ me }: { me: Me }) {
   return (
     <div>
       <PageHeader title="Policy">
-        <p className="muted">Active rules, versions, and draft workflow (mutations stay on the management API until fully ported to Go).</p>
+        <p className="muted">Active rules, custom detections, versions, and approval workflow.</p>
       </PageHeader>
       {err && <p style={{ color: "var(--danger)" }}>{err}</p>}
       {msg && <p className="muted">{msg}</p>}
@@ -71,16 +88,54 @@ export default function PolicyPage({ me }: { me: Me }) {
               </tbody>
             </table>
           </div>
-          <div className="card" style={{ marginBottom: "1rem" }}>
+          <div className="card" style={{ marginBottom: "1rem", overflowX: "auto" }}>
             <h3>Rules ({active.rules.length})</h3>
-            <ul className="tight">
-              {active.rules.map((r) => (
-                <li key={r.id}>
-                  <code>{r.id}</code> {r.name} — {r.severity}, {r.action} [{r.channels.join(", ")}]
-                </li>
-              ))}
-            </ul>
+            <table className="grid">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Name</th>
+                  <th>Severity</th>
+                  <th>Action</th>
+                  <th>Channels</th>
+                </tr>
+              </thead>
+              <tbody>
+                {active.rules.map((r) => (
+                  <tr key={r.id}>
+                    <td><code>{r.id}</code></td>
+                    <td>{r.name}</td>
+                    <td><span className={`badge ${r.severity}`}>{r.severity}</span></td>
+                    <td>{r.action}</td>
+                    <td className="muted">{r.channels.join(", ")}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
+          {can(me, "policy.read") && custom.length > 0 && (
+            <div className="card" style={{ marginBottom: "1rem", overflowX: "auto" }}>
+              <h3>Custom rules (pending draft merge)</h3>
+              <table className="grid">
+                <thead>
+                  <tr><th>ID</th><th>Type</th><th>Severity</th><th>Enabled</th></tr>
+                </thead>
+                <tbody>
+                  {custom.map((r) => (
+                    <tr key={r.id}>
+                      <td><code>{r.id}</code></td>
+                      <td>{r.rule_type}</td>
+                      <td>{r.severity}</td>
+                      <td>{r.enabled ? "yes" : "no"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {can(me, "policy.draft") && (
+            <CustomRuleEditor onSaved={(t) => { setMsg(t); reload(); }} existing={custom} />
+          )}
           {can(me, "policy.read") && (
             <div className="card">
               <h3>Versions</h3>
@@ -115,6 +170,116 @@ export default function PolicyPage({ me }: { me: Me }) {
   );
 }
 
+function CustomRuleEditor({ onSaved, existing }: { onSaved: (t: string) => void; existing: CustomRule[] }) {
+  const [id, setId] = useState("CUST-");
+  const [name, setName] = useState("");
+  const [ruleType, setRuleType] = useState("keywords");
+  const [pattern, setPattern] = useState("");
+  const [keywords, setKeywords] = useState("");
+  const [extensions, setExtensions] = useState("pdf,docx");
+  const [severity, setSeverity] = useState("medium");
+  const [action, setAction] = useState("alert");
+  const [channels, setChannels] = useState("email,endpoint");
+  const [testText, setTestText] = useState("");
+  const [testOut, setTestOut] = useState("");
+  const [err, setErr] = useState("");
+
+  const spec = () => {
+    if (ruleType === "regex" || ruleType === "data_id") return { pattern };
+    if (ruleType === "keywords") return { keywords: keywords.split(",").map((x) => x.trim()).filter(Boolean) };
+    return { extensions: extensions.split(",").map((x) => x.trim()).filter(Boolean) };
+  };
+
+  const ruleBody = () => ({
+    id: id.trim().toUpperCase(),
+    name: name || id,
+    rule_type: ruleType,
+    severity,
+    action,
+    channels: channels.split(",").map((x) => x.trim()).filter(Boolean),
+    spec: ruleType === "data_id" ? { ...spec(), validator: "luhn" } : spec(),
+    enabled: true,
+  });
+
+  async function testLive() {
+    setErr("");
+    try {
+      const r = await api<{ matched: boolean; count: number; hits: string[] }>("/api/policy/custom-rules/test", {
+        method: "POST",
+        body: JSON.stringify({ rule: ruleBody(), text: testText }),
+      });
+      setTestOut(r.matched ? `Matched (${r.count}): ${r.hits.join(", ")}` : `No match (${r.count} hits)`);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Test failed");
+    }
+  }
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setErr("");
+    try {
+      const r = await api<{ draft_version: number }>("/api/policy/custom-rules", {
+        method: "POST",
+        body: JSON.stringify({ ...ruleBody(), comment: `custom rule ${id}` }),
+      });
+      onSaved(`Saved ${id}; policy draft v${r.draft_version} — test and get approver sign-off.`);
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : "Save failed");
+    }
+  }
+
+  async function cloneRule(r: CustomRule) {
+    setId(`${r.id}-COPY`.slice(0, 20));
+    setName(`${r.name} (copy)`);
+    setRuleType(r.rule_type);
+    setSeverity(r.severity);
+    setAction(r.action);
+    setChannels(r.channels.join(","));
+    if (r.spec.pattern) setPattern(String(r.spec.pattern));
+    if (r.spec.keywords) setKeywords((r.spec.keywords as string[]).join(", "));
+  }
+
+  return (
+    <form className="card" style={{ marginBottom: "1rem" }} onSubmit={save}>
+      <h3>Custom rule</h3>
+      <p className="muted">Saves to the catalog and opens a policy draft (test → approve to enforce on agents).</p>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: "0.5rem" }}>
+        <input required value={id} onChange={(e) => setId(e.target.value)} placeholder="CUST-001" />
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Display name" />
+        <select value={ruleType} onChange={(e) => setRuleType(e.target.value)}>
+          {RULE_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+        </select>
+        <select value={severity} onChange={(e) => setSeverity(e.target.value)}>
+          {["low", "medium", "high", "critical"].map((s) => <option key={s} value={s}>{s}</option>)}
+        </select>
+        <select value={action} onChange={(e) => setAction(e.target.value)}>
+          {["alert", "warn", "block", "quarantine"].map((a) => <option key={a} value={a}>{a}</option>)}
+        </select>
+        <input value={channels} onChange={(e) => setChannels(e.target.value)} placeholder="channels" />
+      </div>
+      {(ruleType === "regex" || ruleType === "data_id") && (
+        <input value={pattern} onChange={(e) => setPattern(e.target.value)} placeholder="Regex pattern" style={{ width: "100%", marginTop: "0.5rem" }} />
+      )}
+      {ruleType === "keywords" && (
+        <input value={keywords} onChange={(e) => setKeywords(e.target.value)} placeholder="keyword1, keyword2" style={{ width: "100%", marginTop: "0.5rem" }} />
+      )}
+      {ruleType === "file_type" && (
+        <input value={extensions} onChange={(e) => setExtensions(e.target.value)} placeholder="pdf, docx" style={{ width: "100%", marginTop: "0.5rem" }} />
+      )}
+      <textarea value={testText} onChange={(e) => setTestText(e.target.value)} rows={3} placeholder="Sample text to test" style={{ width: "100%", marginTop: "0.5rem" }} />
+      <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.5rem", flexWrap: "wrap" }}>
+        <button type="button" className="secondary" onClick={testLive}>Test sample</button>
+        <button type="submit">Save &amp; create draft</button>
+        {existing.slice(0, 5).map((r) => (
+          <button key={r.id} type="button" className="secondary" onClick={() => cloneRule(r)}>Clone {r.id}</button>
+        ))}
+      </div>
+      {testOut && <p className="muted">{testOut}</p>}
+      {err && <p style={{ color: "var(--danger)" }}>{err}</p>}
+    </form>
+  );
+}
+
 function SampleTester({ onDone }: { onDone: (t: string) => void }) {
   const [text, setText] = useState("");
   const [reason, setReason] = useState("");
@@ -133,7 +298,7 @@ function SampleTester({ onDone }: { onDone: (t: string) => void }) {
     }
     try {
       await api("/api/policy/test-sample", { method: "POST", body: JSON.stringify({ text, reason: reason.trim() }) });
-      onDone("Sample tested — see server response in legacy console JSON panel if you need full detail.");
+      onDone("Sample tested against the active policy.");
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : "Test failed");
     }
@@ -141,7 +306,7 @@ function SampleTester({ onDone }: { onDone: (t: string) => void }) {
 
   return (
     <form className="card" style={{ marginTop: "1rem" }} onSubmit={run}>
-      <h3>Test sample</h3>
+      <h3>Test sample (active policy)</h3>
       <p className="muted">Synthetic data only. Requires step-up MFA when configured.</p>
       <textarea value={text} onChange={(ev) => setText(ev.target.value)} rows={5} style={{ width: "100%" }} placeholder="Paste synthetic text" />
       <input value={reason} onChange={(ev) => setReason(ev.target.value)} placeholder="Reason (audited)" style={{ width: "100%", marginTop: "0.5rem" }} />

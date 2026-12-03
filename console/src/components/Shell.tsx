@@ -57,7 +57,7 @@ export default function Shell({ me, children }: { me: Me; children: ReactNode })
 function SidebarFoot({ me, dark, onDark }: { me: Me; dark: boolean; onDark: () => void }) {
   return (
     <p className="sidebar-foot">
-      <span className="muted">{me.username}</span>
+      <span className="sidebar-user">{me.username}</span>
       <button type="button" className="secondary" onClick={onDark} aria-pressed={dark}>
         {dark ? "Light" : "Dark"}
       </button>
