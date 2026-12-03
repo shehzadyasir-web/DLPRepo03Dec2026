@@ -12,6 +12,11 @@ import pytest
 
 from conftest import H, svc, store
 
+pytestmark = pytest.mark.skipif(
+    os.getenv("GITHUB_ACTIONS") == "true",
+    reason="dlpd+CGO sqlite subprocess can segfault pytest on GitHub runners; covered in dlpd job",
+)
+
 
 def _free_port() -> int:
     with socket.socket() as s:

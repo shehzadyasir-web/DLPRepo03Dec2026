@@ -16,6 +16,11 @@ from conftest import auth as H
 
 ROOT = Path(__file__).resolve().parents[1]
 
+pytestmark = pytest.mark.skipif(
+    os.getenv("GITHUB_ACTIONS") == "true",
+    reason="dlpd+CGO sqlite subprocess can segfault pytest on GitHub runners; covered in dlpd job",
+)
+
 
 def _free_port() -> int:
     with socket.socket() as s:
