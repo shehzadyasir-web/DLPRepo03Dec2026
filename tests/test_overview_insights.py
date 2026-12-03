@@ -1,4 +1,4 @@
-"""Organisation risk score and compliance-rate overview APIs."""
+"""Organisation risk score, compliance-rate, and KPI overview APIs."""
 from __future__ import annotations
 
 
@@ -10,14 +10,34 @@ def test_overview_risk_shape_and_bounds(client, H):
     body = r.json
     assert 0 <= body["score"] <= 100
     assert body["band"] in ("low", "medium", "high", "critical")
-    for k in ("open_severity", "critical_age", "would_block", "agents_unhealthy", "mfa_gap", "compliance_fail"):
+    for k in (
+        "open_severity",
+        "critical_age",
+        "would_block",
+        "data_exposure",
+        "agents_unhealthy",
+        "mfa_gap",
+        "compliance_fail",
+    ):
         assert k in body["components"]
     assert "trend" in body and isinstance(body["trend"], list)
     assert "top_risky_users" in body
-    assert "kpis" in body
-    kpis = body["kpis"]
-    assert "actions" in kpis and set(kpis["actions"]) >= {"block", "warn", "audit"}
+    u0 = body["top_risky_users"][0] if body["top_risky_users"] else {}
+    if u0:
+        assert set(u0) >= {"key", "score", "adaptive_level", "sparkline", "band"}
     assert client.get("/api/overview/risk").status_code == 401
+
+
+def test_overview_kpis(client, H):
+    client.post("/api/dev/load-fixtures", headers=H("sam"))
+    body = client.get("/api/overview/kpis", headers=H("sam")).json
+    assert "actions" in body and set(body["actions"]) >= {"block", "warn", "audit"}
+    assert "by_data_type" in body
+    for k in ("pan", "nric_mykad", "credentials", "pii"):
+        assert k in body["by_data_type"]
+    assert "top_triggered_policies" in body
+    assert "false_positive_rate" in body
+    assert client.get("/api/overview/kpis", headers=H("eli")).status_code == 200  # channel-scoped analyst
 
 
 def test_overview_compliance_rate_requires_permission(client, H):
@@ -34,10 +54,10 @@ def test_overview_compliance_rate_requires_permission(client, H):
 
 
 def test_risk_weights_env_override(monkeypatch, client, H):
-    monkeypatch.setenv("DLP_RISK_WEIGHTS", '{"open_severity": 0.5, "mfa_gap": 0.5}')
+    monkeypatch.setenv("DLP_RISK_WEIGHTS", '{"open_severity": 0.5, "data_exposure": 0.2}')
     client.post("/api/dev/load-fixtures", headers=H("sam"))
     body = client.get("/api/overview/risk", headers=H("sam")).json
     w = body["weights"]
     assert w["open_severity"] == 0.5
-    assert w["mfa_gap"] == 0.5
-    assert body["weights"]["critical_age"] == 0.18  # default preserved for other keys
+    assert w["data_exposure"] == 0.2
+    assert body["weights"]["critical_age"] == 0.14

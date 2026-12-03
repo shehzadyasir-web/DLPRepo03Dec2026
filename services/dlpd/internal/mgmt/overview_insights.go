@@ -13,12 +13,13 @@ import (
 )
 
 var defaultRiskWeights = map[string]float64{
-	"open_severity":    0.28,
-	"critical_age":     0.18,
-	"would_block":      0.15,
-	"agents_unhealthy": 0.15,
-	"mfa_gap":          0.12,
-	"compliance_fail":  0.12,
+	"open_severity":    0.22,
+	"critical_age":     0.14,
+	"would_block":      0.12,
+	"data_exposure":    0.14,
+	"agents_unhealthy": 0.13,
+	"mfa_gap":          0.10,
+	"compliance_fail":  0.15,
 }
 
 var sevPoints = map[string]float64{
@@ -48,15 +49,33 @@ func loadRiskWeights() map[string]float64 {
 
 func riskBand(score float64) string {
 	switch {
-	case score <= 24:
+	case score <= 39:
 		return "low"
-	case score <= 49:
+	case score <= 69:
 		return "medium"
-	case score <= 74:
+	case score <= 89:
 		return "high"
 	default:
 		return "critical"
 	}
+}
+
+func adaptiveLevel(score float64) string {
+	if score >= 70 {
+		return "elevated"
+	}
+	if score >= 40 {
+		return "moderate"
+	}
+	return "minor"
+}
+
+func entityScore(points float64) float64 {
+	s := points / 2.0
+	if s > 100 {
+		s = 100
+	}
+	return round1(s)
 }
 
 func (s *Server) ensureOverviewSnapshots() {
@@ -98,11 +117,24 @@ func (s *Server) handleOverviewRisk(w http.ResponseWriter, r *http.Request) {
 		"delta_7d":  s.riskDelta(score, 7),
 		"delta_30d": s.riskDelta(score, 30),
 		"trend":     trend,
-		"top_risky_users":      s.topRiskyUsers(r, p),
-		"top_risky_endpoints":  s.topRiskyEndpoints(r, p),
-		"kpis":                 s.extraKPIs(r, p),
-		"generated_at":         time.Now().UTC().Format(time.RFC3339),
+		"top_risky_users":     s.topRiskyUsers(r, p),
+		"top_risky_endpoints": s.topRiskyEndpoints(r, p),
+		"generated_at":        time.Now().UTC().Format(time.RFC3339),
 	}
+	writeJSON(w, out)
+}
+
+func (s *Server) handleOverviewKpis(w http.ResponseWriter, r *http.Request) {
+	p, err := s.auth.Principal(r)
+	if err != nil {
+		http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+		return
+	}
+	if !requirePerm(w, p, "incident.read") {
+		return
+	}
+	out := s.extraKPIs(r, p)
+	out["generated_at"] = time.Now().UTC().Format(time.RFC3339)
 	writeJSON(w, out)
 }
 
@@ -237,6 +269,14 @@ func (s *Server) riskComponents(r *http.Request, p *Principal) map[string]float6
 	out["agents_unhealthy"] = ah
 	out["mfa_gap"] = 0.0
 	out["compliance_fail"] = 0.0
+	var exp int
+	_ = s.queryRow(r.Context(), `SELECT COUNT(*) FROM incidents WHERE created_at >= ?`+wh+` AND (has_pan = 1 OR has_sad = 1)`,
+		append([]any{start}, args...)...).Scan(&exp)
+	de := float64(exp) * 2.5
+	if de > 100 {
+		de = 100
+	}
+	out["data_exposure"] = de
 	return out
 }
 
@@ -290,7 +330,11 @@ func (s *Server) topRiskyUsers(r *http.Request, p *Principal) []map[string]any {
 	out := make([]map[string]any, 0, limit)
 	for i := 0; i < limit; i++ {
 		k := list[i].k
-		out = append(out, map[string]any{"key": k, "score": round1(list[i].v), "incidents": counts[k]})
+		sc := entityScore(list[i].v)
+		out = append(out, map[string]any{
+			"key": k, "score": sc, "band": riskBand(sc), "adaptive_level": adaptiveLevel(sc),
+			"incidents": counts[k], "sparkline": []map[string]any{},
+		})
 	}
 	return out
 }
@@ -334,7 +378,11 @@ func (s *Server) topRiskyEndpoints(r *http.Request, p *Principal) []map[string]a
 	out := make([]map[string]any, 0, limit)
 	for i := 0; i < limit; i++ {
 		k := list[i].k
-		out = append(out, map[string]any{"key": k, "score": round1(list[i].v), "incidents": counts[k]})
+		sc := entityScore(list[i].v)
+		out = append(out, map[string]any{
+			"key": k, "score": sc, "band": riskBand(sc), "adaptive_level": adaptiveLevel(sc),
+			"incidents": counts[k], "sparkline": []map[string]any{},
+		})
 	}
 	return out
 }
@@ -373,12 +421,15 @@ func (s *Server) extraKPIs(r *http.Request, p *Principal) map[string]any {
 		policyCov = round1(float64(active-stale) / float64(active) * 100.0)
 	}
 	return map[string]any{
-		"mttr_hours":          nil,
-		"mttc_hours":          nil,
-		"actions":             actions,
-		"by_channel":          map[string]any{},
-		"policy_coverage_pct": policyCov,
-		"mfa_coverage_pct":    nil,
+		"mttr_hours":             nil,
+		"mttc_hours":             nil,
+		"actions":                actions,
+		"by_channel":             map[string]any{},
+		"by_data_type":           map[string]int{"pan": 0, "nric_mykad": 0, "credentials": 0, "pii": 0},
+		"false_positive_rate":    nil,
+		"top_triggered_policies": []map[string]any{},
+		"policy_coverage_pct":    policyCov,
+		"mfa_coverage_pct":       nil,
 	}
 }
 

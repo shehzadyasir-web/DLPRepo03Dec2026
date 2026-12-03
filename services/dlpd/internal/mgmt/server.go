@@ -33,6 +33,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/overview", s.handleOverview)
 	mux.HandleFunc("GET /api/overview/risk", s.handleOverviewRisk)
 	mux.HandleFunc("GET /api/overview/compliance-rate", s.handleOverviewComplianceRate)
+	mux.HandleFunc("GET /api/overview/kpis", s.handleOverviewKpis)
 	mux.HandleFunc("GET /api/stats", s.handleStats)
 	mux.HandleFunc("GET /api/agents", s.handleAgents)
 	mux.HandleFunc("GET /api/audit", s.handleAudit)

@@ -18,7 +18,7 @@ import {
   YAxis,
 } from "recharts";
 import PageHeader from "../components/PageHeader";
-import { Overview, OverviewComplianceRate, OverviewRisk, api } from "../api";
+import { Overview, OverviewComplianceRate, OverviewKpis, OverviewRisk, RiskEntity, api } from "../api";
 
 const SEV_ORDER = ["critical", "high", "medium", "low"];
 const SEV_COLORS: Record<string, string> = {
@@ -41,12 +41,26 @@ const FW_META: { id: string; label: string; path: string }[] = [
   { id: "pdpa", label: "PDPA", path: "/compliance" },
 ];
 
+const ADAPTIVE_CLS: Record<string, string> = {
+  elevated: "critical",
+  moderate: "medium",
+  minor: "low",
+};
+
+const DATA_TYPE_LABELS: Record<string, string> = {
+  pan: "PAN",
+  nric_mykad: "NRIC / MyKad",
+  credentials: "Credentials",
+  pii: "PII",
+};
+
 type TrendDay = { day: string; total?: number; network?: number; email?: number; endpoint?: number; cloud?: number };
 
 export default function OverviewPage() {
   const nav = useNavigate();
   const [data, setData] = useState<Overview | null>(null);
   const [risk, setRisk] = useState<OverviewRisk | null>(null);
+  const [kpis, setKpis] = useState<OverviewKpis | null>(null);
   const [compliance, setCompliance] = useState<OverviewComplianceRate | null>(null);
   const [trend, setTrend] = useState<TrendDay[]>([]);
   const [riskDays, setRiskDays] = useState(30);
@@ -68,12 +82,14 @@ export default function OverviewPage() {
       api<{ trend?: TrendDay[] }>(`/api/reports/summary?${qs}`),
       api<OverviewRisk>(`/api/overview/risk?days=${riskDays}`).catch(() => null),
       api<OverviewComplianceRate>(`/api/overview/compliance-rate?days=${riskDays}`).catch(() => null),
+      api<OverviewKpis>("/api/overview/kpis").catch(() => null),
     ])
-      .then(([ov, rep, rk, comp]) => {
+      .then(([ov, rep, rk, comp, kpi]) => {
         setData(ov);
         setTrend(rep.trend || []);
         if (rk) setRisk(rk);
         if (comp) setCompliance(comp);
+        if (kpi) setKpis(kpi);
       })
       .catch((e) => setErr(e.message));
   }, [riskDays]);
@@ -191,15 +207,26 @@ export default function OverviewPage() {
       </section>
 
       <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 16, marginBottom: 16 }}>
-        <KpiTile label="MTTR (h)" value={fmtHours(risk?.kpis?.mttr_hours)} />
-        <KpiTile label="MTTC (h)" value={fmtHours(risk?.kpis?.mttc_hours)} />
-        <KpiTile label="Blocked" value={risk?.kpis?.actions?.block} />
-        <KpiTile label="Warned" value={risk?.kpis?.actions?.warn} />
-        <KpiTile label="Audited" value={risk?.kpis?.actions?.audit} />
-        <KpiTile label="Policy coverage" value={risk?.kpis?.policy_coverage_pct} suffix="%" />
-        <KpiTile label="MFA coverage" value={risk?.kpis?.mfa_coverage_pct} suffix="%" />
+        <KpiTile label="MTTR (h)" value={fmtHours(kpis?.mttr_hours)} />
+        <KpiTile label="MTTC (h)" value={fmtHours(kpis?.mttc_hours)} />
+        <KpiTile label="Blocked" value={kpis?.actions?.block} />
+        <KpiTile label="Warned" value={kpis?.actions?.warn} />
+        <KpiTile label="Audited" value={kpis?.actions?.audit} />
+        <KpiTile label="Policy coverage" value={kpis?.policy_coverage_pct} suffix="%" />
+        <KpiTile label="MFA coverage" value={kpis?.mfa_coverage_pct} suffix="%" />
+        <KpiTile
+          label="False-positive rate"
+          value={kpis?.false_positive_rate != null ? Math.round(kpis.false_positive_rate * 1000) / 10 : undefined}
+          suffix={kpis?.false_positive_rate != null ? "%" : undefined}
+        />
         <KpiTile label="Open incidents" value={openTotal} />
         <KpiTile label="New (24h)" value={data?.new_24h} />
+      </section>
+
+      <section style={{ display: "grid", gridTemplateColumns: "1fr 1fr minmax(200px,0.9fr)", gap: 16, marginBottom: 16 }}>
+        <ActionsSplit actions={kpis?.actions} />
+        <DataTypeChart byType={kpis?.by_data_type} />
+        <TopPolicies items={kpis?.top_triggered_policies} onPick={(id) => nav(`/policy?rule=${encodeURIComponent(id)}`)} />
       </section>
 
       <section style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}>
@@ -239,7 +266,7 @@ export default function OverviewPage() {
             <span className="muted">open</span>
           </TableCenter>
         </div>
-        <ChannelKpis byChannel={risk?.kpis?.by_channel} />
+        <ChannelKpis byChannel={kpis?.by_channel} />
         <KpiTile label="Healthy agents" value={healthy} suffix={agents?.total != null ? ` / ${agents.total}` : undefined} />
         <KpiTile label="Compliance gaps" value={pciGaps(data)} />
       </section>
@@ -379,10 +406,10 @@ function fmtHours(v?: number | null) {
 
 function RiskGauge({ score, band }: { score: number; band: string }) {
   const bg = [
-    { name: "low", value: 25, fill: "#16a34a33" },
-    { name: "med", value: 25, fill: "#ca8a0433" },
-    { name: "high", value: 25, fill: "#ea580c33" },
-    { name: "crit", value: 25, fill: "#dc262633" },
+    { name: "low", value: 39, fill: "#16a34a33" },
+    { name: "med", value: 30, fill: "#ca8a0433" },
+    { name: "high", value: 20, fill: "#ea580c33" },
+    { name: "crit", value: 11, fill: "#dc262633" },
   ];
   const needle = [{ name: "score", value: Math.min(50, score / 2), fill: BAND_COLORS[band] || "#5e15d4" }];
   return (
@@ -416,7 +443,7 @@ function RankList({
   onPick,
 }: {
   title: string;
-  items?: { key: string; score: number; incidents: number }[];
+  items?: RiskEntity[];
   onPick: (key: string) => void;
 }) {
   return (
@@ -425,15 +452,105 @@ function RankList({
       <ul style={{ margin: 0, paddingLeft: 0, listStyle: "none" }}>
         {(items || []).slice(0, 8).map((row) => (
           <li key={row.key}>
-            <button type="button" className="ghost" style={{ width: "100%", justifyContent: "space-between", display: "flex", padding: "6px 0" }} onClick={() => onPick(row.key)}>
-              <span>{row.key}</span>
-              <span className="muted tabular">
-                {row.score} · {row.incidents} open
+            <button
+              type="button"
+              className="ghost"
+              style={{ width: "100%", display: "grid", gridTemplateColumns: "1fr 88px 72px auto", gap: 8, alignItems: "center", padding: "6px 0" }}
+              onClick={() => onPick(row.key)}
+            >
+              <span style={{ textAlign: "left" }}>{row.key}</span>
+              <span className={`pill ${ADAPTIVE_CLS[row.adaptive_level] || "low"}`} style={{ fontSize: 11 }}>
+                {row.adaptive_level}
+              </span>
+              <Sparkline data={row.sparkline} />
+              <span className="muted tabular" style={{ textAlign: "right" }}>
+                {row.score} · {row.incidents}
               </span>
             </button>
           </li>
         ))}
         {!items?.length ? <li className="muted">No open risk in scope.</li> : null}
+      </ul>
+    </div>
+  );
+}
+
+function Sparkline({ data }: { data: { day: string; score: number }[] }) {
+  if (!data?.length) return <span className="muted">—</span>;
+  return (
+    <ResponsiveContainer width={72} height={28}>
+      <LineChart data={data}>
+        <Line type="monotone" dataKey="score" stroke="var(--accent-bar)" dot={false} strokeWidth={1.5} />
+      </LineChart>
+    </ResponsiveContainer>
+  );
+}
+
+function ActionsSplit({ actions }: { actions?: OverviewKpis["actions"] }) {
+  const row = [{ block: actions?.block ?? 0, warn: actions?.warn ?? 0, audit: actions?.audit ?? 0 }];
+  return (
+    <div className="card">
+      <h3 className="card-title">Enforcement mix (30d)</h3>
+      <ResponsiveContainer width="100%" height={100}>
+        <BarChart data={row} layout="vertical">
+          <XAxis type="number" hide />
+          <YAxis type="category" dataKey="block" hide width={0} />
+          <Tooltip />
+          <Bar dataKey="block" stackId="a" fill="#dc2626" name="Blocked" />
+          <Bar dataKey="warn" stackId="a" fill="#ca8a04" name="Warned" />
+          <Bar dataKey="audit" stackId="a" fill="#5e15d4" name="Audited" radius={[0, 4, 4, 0]} />
+        </BarChart>
+      </ResponsiveContainer>
+      <div className="chart-legend">
+        <span>Blocked {actions?.block ?? 0}</span>
+        <span>Warned {actions?.warn ?? 0}</span>
+        <span>Audited {actions?.audit ?? 0}</span>
+      </div>
+    </div>
+  );
+}
+
+function DataTypeChart({ byType }: { byType?: Record<string, number> }) {
+  const data = Object.entries(byType || {}).map(([k, v]) => ({
+    type: DATA_TYPE_LABELS[k] || k,
+    n: v,
+  }));
+  return (
+    <div className="card">
+      <h3 className="card-title">By sensitive data type (30d)</h3>
+      <ResponsiveContainer width="100%" height={120}>
+        <BarChart data={data}>
+          <CartesianGrid stroke={chartGrid()} vertical={false} />
+          <XAxis dataKey="type" tick={{ fill: chartMuted(), fontSize: 10 }} interval={0} angle={-12} textAnchor="end" height={44} />
+          <YAxis tick={{ fill: chartMuted(), fontSize: 11 }} allowDecimals={false} />
+          <Tooltip />
+          <Bar dataKey="n" fill="#a480e1" radius={[4, 4, 0, 0]} />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+function TopPolicies({
+  items,
+  onPick,
+}: {
+  items?: OverviewKpis["top_triggered_policies"];
+  onPick: (id: string) => void;
+}) {
+  return (
+    <div className="card">
+      <h3 className="card-title">Top triggered policies</h3>
+      <ul style={{ margin: 0, paddingLeft: 0, listStyle: "none" }}>
+        {(items || []).slice(0, 6).map((p) => (
+          <li key={p.id || p.name}>
+            <button type="button" className="ghost" style={{ width: "100%", display: "flex", justifyContent: "space-between", padding: "5px 0", fontSize: 13 }} onClick={() => p.id && onPick(p.id)}>
+              <span>{p.name || p.id}</span>
+              <span className="muted tabular">{p.incidents ?? 0}</span>
+            </button>
+          </li>
+        ))}
+        {!items?.length ? <li className="muted">—</li> : null}
       </ul>
     </div>
   );

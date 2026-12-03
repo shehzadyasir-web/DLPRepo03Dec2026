@@ -1,54 +1,66 @@
 # Organisation risk score (console Overview)
 
-The console **Overview** shows a 0–100 **organisation risk score** with band, trend, and contributing factors. The score is computed server-side on every `GET /api/overview/risk` call and a **daily snapshot** is stored for trend and delta badges.
+The console **Overview** shows a 0–100 **organisation risk score** (gauge / half-donut), compliance rings, and industry-style KPIs. Scores are computed on each API call; a **daily snapshot** powers trends and delta badges.
 
 ## Formula
 
-The score is a weighted blend of six component values (each 0–100):
+Seven weighted components (each 0–100):
 
 | Component | Meaning | Default weight (`DLP_RISK_WEIGHTS`) |
 |-----------|---------|-------------------------------------|
-| `open_severity` | Open / in-progress incidents weighted by severity | 0.28 |
-| `critical_age` | Mean age (hours) of open critical incidents, capped at 7 days → 100 | 0.18 |
-| `would_block` | Monitor-mode “would have blocked/quarantined” volume (30d reports), scaled | 0.15 |
-| `agents_unhealthy` | Stale + policy-stale agents as % of active agents | 0.15 |
-| `mfa_gap` | Console users without MFA enrolled | 0.12 |
-| `compliance_fail` | PCI control FAIL/ACTION mix from live compliance report | 0.12 |
-
-**Score:**
+| `open_severity` | Open / in-progress incidents by severity | 0.22 |
+| `critical_age` | Mean age (hours) of open critical incidents (7d → 100) | 0.14 |
+| `would_block` | Monitor-mode would-have-blocked/quarantined (30d) | 0.12 |
+| `data_exposure` | Sensitive-data incidents (PAN/SAD/rules match) in 30d | 0.14 |
+| `agents_unhealthy` | Stale + policy-stale agents vs active | 0.13 |
+| `mfa_gap` | Console users without MFA | 0.10 |
+| `compliance_fail` | PCI FAIL/ACTION mix | 0.15 |
 
 \[
 \text{risk} = \min\left(100,\ \sum_k \text{component}_k \times \text{weight}_k\right)
 \]
 
-Severity points for incident-weighted components: critical 100, high 70, medium 40, low 15. Open-severity component is capped: `min(100, sum(severity_points × count) / 2)`.
+Severity points: critical 100, high 70, medium 40, low 15. Open-severity capped with `min(100, sum(points)/2)`.
 
-## Bands
+## Organisation bands
 
 | Score | Band |
 |-------|------|
-| 0–24 | low |
-| 25–49 | medium |
-| 50–74 | high |
-| 75–100 | critical |
+| 0–39 | low |
+| 40–69 | medium |
+| 70–89 | high |
+| 90–100 | critical |
+
+## Adaptive levels (users / endpoints)
+
+Purview / Forcepoint-style labels on **per-user** and **per-endpoint** scores (same 0–100 entity score):
+
+| Entity score | Level |
+|--------------|-------|
+| 70–100 | elevated |
+| 40–69 | moderate |
+| 0–39 | minor |
+
+Entity lists include a 7-day **sparkline** of daily entity scores.
 
 ## Configuration
 
-Set **`DLP_RISK_WEIGHTS`** to a JSON object with any subset of the six keys above (others keep defaults). Example:
-
 ```bash
-export DLP_RISK_WEIGHTS='{"open_severity":0.4,"agents_unhealthy":0.2}'
+export DLP_RISK_WEIGHTS='{"open_severity":0.35,"data_exposure":0.20}'
 ```
 
 ## APIs
 
-- `GET /api/overview/risk?days=7|30|90` — requires `incident.read`. Returns `score`, `band`, `weights`, `components`, `delta_7d`, `delta_30d`, `trend`, `top_risky_users`, `top_risky_endpoints`, and extra KPIs (`mttr_hours`, `mttc_hours`, action split, incidents by channel, policy/MFA coverage).
-- `GET /api/overview/compliance-rate?days=7|30|90` — requires `compliance.read`. Per-framework rings (PCI DSS, BNM RMiT, PDPA), `overall_pct`, and compliance trend from daily snapshots.
+| Endpoint | Permission | Contents |
+|----------|------------|----------|
+| `GET /api/overview/risk?days=7\|30\|90` | `incident.read` | Score, band, components, deltas, trend, top risky users/endpoints |
+| `GET /api/overview/compliance-rate?days=…` | `compliance.read` | PCI / RMiT / PDPA rings, overall %, trend |
+| `GET /api/overview/kpis` | `incident.read` | MTTR/MTTC, action split, by channel, by data type, FP rate, top policies, policy/MFA % |
 
 ## Snapshots
 
-Table `overview_daily_snapshots` stores one row per UTC day: `risk_score`, `risk_components_json`, `compliance_json`, `recorded_at`. Trends and deltas read from this table.
+`overview_daily_snapshots`: `day`, `risk_score`, `risk_components_json`, `compliance_json`, `recorded_at`.
 
 ## Go parity (`dlpd`)
 
-The Go management service exposes the same paths. Core SQL-backed components match Flask; PCI/RMiT/PDPA framework breakdown on Go may lag until full compliance port—use Flask when `DLP_GO_API_URL` is not set. Subset parity is tested in `tests/test_dlpd_contract_parity.py`.
+Same paths on the Go management API. SQL-backed components align with Flask; PCI/RMiT/PDPA rings and some KPI fields may be richer on Flask until the compliance port completes. Parity tests: `tests/test_dlpd_contract_parity.py`.

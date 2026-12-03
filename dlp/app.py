@@ -594,6 +594,13 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
             OverviewContext(store=store, accounts=accounts, svc=svc, agents=agents, pci=pci, settings=cfg))
         return jsonify(ins.compliance_payload(g.principal, days))
 
+    @app.get("/api/overview/kpis")
+    @auth("incident.read")
+    def overview_kpis():
+        ins = OverviewInsights(
+            OverviewContext(store=store, accounts=accounts, svc=svc, agents=agents, pci=pci, settings=cfg))
+        return jsonify(ins.kpis_payload(g.principal))
+
     def coverage_chips() -> dict:
         """First-class Health chips: fail-open misses, unsigned builds, policy-stale, USB post-write."""
         from .connectors.endpoint import CONTENT_EVENTS

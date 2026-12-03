@@ -1,9 +1,10 @@
-"""Organisation risk score, compliance rate, and daily overview snapshots (fast aggregates)."""
+"""Organisation risk score, compliance rate, KPIs, and daily overview snapshots (fast aggregates)."""
 from __future__ import annotations
 
 import datetime as dt
 import json
 import os
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -12,16 +13,24 @@ from .db.database import Database
 from .reports import ReportParams, Reports
 
 DEFAULT_WEIGHTS: dict[str, float] = {
-    "open_severity": 0.28,
-    "critical_age": 0.18,
-    "would_block": 0.15,
-    "agents_unhealthy": 0.15,
-    "mfa_gap": 0.12,
-    "compliance_fail": 0.12,
+    "open_severity": 0.22,
+    "critical_age": 0.14,
+    "would_block": 0.12,
+    "data_exposure": 0.14,
+    "agents_unhealthy": 0.13,
+    "mfa_gap": 0.10,
+    "compliance_fail": 0.15,
 }
 
 SEV_POINTS = {"critical": 100.0, "high": 70.0, "medium": 40.0, "low": 15.0}
-BANDS = ((24, "low"), (49, "medium"), (74, "high"), (100, "critical"))
+# Organisation bands (industry-style thresholds)
+BANDS = ((39, "low"), (69, "medium"), (89, "high"), (100, "critical"))
+
+_DATA_TYPE_PATTERNS = {
+    "nric_mykad": re.compile(r"(?i)mykad|my_kad|nric|cnic"),
+    "credentials": re.compile(r"(?i)credential|password|secret|api[_-]?key|token|sad|cvv"),
+    "pii": re.compile(r"(?i)\b(pii|ssn|personal\s+data|pdpa)\b"),
+}
 
 
 def load_weights() -> dict[str, float]:
@@ -44,6 +53,19 @@ def risk_band(score: float) -> str:
         if score <= hi:
             return name
     return "critical"
+
+
+def adaptive_level(score: float) -> str:
+    """Per-user/endpoint adaptive risk (Purview / Forcepoint style)."""
+    if score >= 70:
+        return "elevated"
+    if score >= 40:
+        return "moderate"
+    return "minor"
+
+
+def entity_score(points: float) -> float:
+    return round(min(100.0, max(0.0, points / 2.0)), 1)
 
 
 def ensure_snapshot_table(db: Database) -> None:
@@ -84,20 +106,17 @@ class OverviewInsights:
         score = min(100.0, max(0.0, score))
         today = dt.datetime.now(dt.timezone.utc).date().isoformat()
         self._upsert_snapshot(today, score, components, self._compliance_frameworks(allowed, principal))
-        trend = self._risk_trend(days_trend)
-        delta_7 = self._delta_days(score, 7)
-        kpis = self._extra_kpis(allowed)
         return {
             "score": score,
             "band": risk_band(score),
+            "bands": {"low": "0-39", "medium": "40-69", "high": "70-89", "critical": "90-100"},
             "weights": w,
             "components": {k: round(v, 2) for k, v in components.items()},
-            "delta_7d": delta_7,
+            "delta_7d": self._delta_days(score, 7),
             "delta_30d": self._delta_days(score, 30),
-            "trend": trend,
-            "top_risky_users": self._top_users(allowed),
-            "top_risky_endpoints": self._top_endpoints(allowed),
-            "kpis": kpis,
+            "trend": self._risk_trend(days_trend),
+            "top_risky_users": self._top_entities("user_id", allowed),
+            "top_risky_endpoints": self._top_entities("destination", allowed, skip_empty=True),
             "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         }
 
@@ -110,13 +129,18 @@ class OverviewInsights:
         risk_score = float(snap[0]["risk_score"]) if snap else 0.0
         comp_json = snap[0]["risk_components_json"] if snap else "{}"
         self._upsert_snapshot(today, risk_score, json.loads(comp_json) if comp_json else {}, frameworks)
-        trend = self._compliance_trend(days_trend)
         return {
             "overall_pct": overall,
             "frameworks": frameworks,
-            "trend": trend,
+            "trend": self._compliance_trend(days_trend),
             "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         }
+
+    def kpis_payload(self, principal) -> dict:
+        allowed = principal.channels or None
+        body = self._extra_kpis(allowed)
+        body["generated_at"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+        return body
 
     def _risk_components(self, allowed: list[str] | None) -> dict[str, float]:
         wh, args = _channel_where(allowed)
@@ -125,7 +149,7 @@ class OverviewInsights:
         sev_score = 0.0
         for r in open_rows:
             sev_score += SEV_POINTS.get(r["severity"], 20.0) * int(r["n"])
-        open_severity = min(100.0, sev_score / 2.0)  # ~2 critical-open ~= 100
+        open_severity = min(100.0, sev_score / 2.0)
 
         if self.db.dialect == "postgresql":
             age_sql = (
@@ -148,6 +172,24 @@ class OverviewInsights:
         for ch in rep.get("enforcement_impact", {}).get("would_have_been_stopped_in_monitor_mode", {}).values():
             would += int(ch.get("block", 0)) + int(ch.get("quarantine", 0))
         would_block = min(100.0, would * 4.0)
+
+        start30 = start
+        exp_row = self.db.execute(
+            f"SELECT COUNT(*) AS n FROM incidents WHERE created_at >= ?"
+            f" AND (has_pan = 1 OR has_sad = 1){wh}",
+            [start30] + args,
+        )
+        exp_n = int(exp_row[0]["n"]) if exp_row else 0
+        if exp_n < 5:
+            like_rows = self.db.execute(
+                f"SELECT rules FROM incidents WHERE created_at >= ?{wh} LIMIT 500",
+                [start30] + args,
+            )
+            for r in like_rows:
+                blob = (r.get("rules") or "") if isinstance(r.get("rules"), str) else json.dumps(r.get("rules") or "")
+                if _DATA_TYPE_PATTERNS["nric_mykad"].search(blob) or _DATA_TYPE_PATTERNS["credentials"].search(blob):
+                    exp_n += 1
+        data_exposure = min(100.0, exp_n * 2.5)
 
         agents_unhealthy = 0.0
         if self.ctx.agents:
@@ -178,6 +220,7 @@ class OverviewInsights:
             "open_severity": open_severity,
             "critical_age": critical_age,
             "would_block": would_block,
+            "data_exposure": data_exposure,
             "agents_unhealthy": agents_unhealthy,
             "mfa_gap": mfa_gap,
             "compliance_fail": fail,
@@ -228,35 +271,66 @@ class OverviewInsights:
             return None
         return round(current - float(rows[0]["risk_score"]), 1)
 
-    def _top_users(self, allowed: list[str] | None, limit: int = 8) -> list[dict]:
-        wh, args = _channel_where(allowed)
-        rows = self.db.execute(
-            f"SELECT user_id, severity, COUNT(*) AS n FROM incidents WHERE status IN ('open','in_progress') "
-            f"AND user_id IS NOT NULL AND user_id != ''{wh} GROUP BY user_id, severity", args)
-        scores: dict[str, float] = {}
-        counts: dict[str, int] = {}
-        for r in rows:
-            u = r["user_id"]
-            scores[u] = scores.get(u, 0.0) + SEV_POINTS.get(r["severity"], 15.0) * int(r["n"])
-            counts[u] = counts.get(u, 0) + int(r["n"])
-        ranked = sorted(scores.items(), key=lambda x: -x[1])[:limit]
-        return [{"key": k, "score": round(v, 1), "incidents": counts.get(k, 0)} for k, v in ranked]
+    def _day_expr(self) -> str:
+        return "substr(created_at, 1, 10)" if self.db.dialect != "postgresql" else "date_trunc('day', created_at AT TIME ZONE 'UTC')::date"
 
-    def _top_endpoints(self, allowed: list[str] | None, limit: int = 8) -> list[dict]:
+    def _top_entities(self, col: str, allowed: list[str] | None, limit: int = 8, skip_empty: bool = False) -> list[dict]:
         wh, args = _channel_where(allowed)
-        rows = self.db.execute(
-            f"SELECT COALESCE(NULLIF(destination,''), 'unknown') AS ep, severity, COUNT(*) AS n "
-            f"FROM incidents WHERE status IN ('open','in_progress'){wh} GROUP BY ep, severity", args)
-        scores: dict[str, float] = {}
+        extra = f" AND {col} IS NOT NULL AND {col} != ''" if skip_empty or col == "user_id" else ""
+        open_rows = self.db.execute(
+            f"SELECT {col} AS k, severity, COUNT(*) AS n FROM incidents WHERE status IN ('open','in_progress'){extra}{wh} "
+            f"GROUP BY {col}, severity",
+            args,
+        )
+        points: dict[str, float] = {}
         counts: dict[str, int] = {}
-        for r in rows:
-            ep = r.get("ep") or "unknown"
-            if ep == "unknown":
+        for r in open_rows:
+            k = r["k"]
+            if skip_empty and (not k or k == "unknown"):
                 continue
-            scores[ep] = scores.get(ep, 0.0) + SEV_POINTS.get(r["severity"], 15.0) * int(r["n"])
-            counts[ep] = counts.get(ep, 0) + int(r["n"])
-        ranked = sorted(scores.items(), key=lambda x: -x[1])[:limit]
-        return [{"key": k, "score": round(v, 1), "incidents": counts.get(k, 0)} for k, v in ranked]
+            points[k] = points.get(k, 0.0) + SEV_POINTS.get(r["severity"], 15.0) * int(r["n"])
+            counts[k] = counts.get(k, 0) + int(r["n"])
+        ranked = sorted(points.items(), key=lambda x: -x[1])[:limit]
+        keys = [k for k, _ in ranked]
+        spark = self._entity_sparklines(col, keys, allowed, 7)
+        out = []
+        for k, pts in ranked:
+            sc = entity_score(pts)
+            out.append({
+                "key": k,
+                "score": sc,
+                "band": risk_band(sc),
+                "adaptive_level": adaptive_level(sc),
+                "incidents": counts.get(k, 0),
+                "sparkline": spark.get(k, []),
+            })
+        return out
+
+    def _entity_sparklines(self, col: str, keys: list[str], allowed: list[str] | None, days: int) -> dict[str, list[dict]]:
+        if not keys:
+            return {}
+        wh, args = _channel_where(allowed)
+        start = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days - 1)).date().isoformat()
+        day_sql = self._day_expr()
+        ph = ",".join("?" * len(keys))
+        rows = self.db.execute(
+            f"SELECT {col} AS k, {day_sql} AS day, severity, COUNT(*) AS n FROM incidents "
+            f"WHERE created_at >= ? AND {col} IN ({ph}){wh} GROUP BY {col}, day, severity",
+            [start] + keys + args,
+        )
+        per: dict[str, dict[str, float]] = {k: {} for k in keys}
+        for r in rows:
+            k, day = r["k"], str(r["day"])[:10]
+            per[k][day] = per.get(k, {}).get(day, 0.0) + SEV_POINTS.get(r["severity"], 15.0) * int(r["n"])
+        out: dict[str, list[dict]] = {}
+        for k in keys:
+            series = []
+            d0 = dt.datetime.now(dt.timezone.utc).date() - dt.timedelta(days=days - 1)
+            for i in range(days):
+                day = (d0 + dt.timedelta(days=i)).isoformat()
+                series.append({"day": day, "score": entity_score(per.get(k, {}).get(day, 0.0))})
+            out[k] = series
+        return out
 
     def _extra_kpis(self, allowed: list[str] | None) -> dict:
         wh, args = _channel_where(allowed)
@@ -267,7 +341,8 @@ class OverviewInsights:
         actions = {"block": 0, "warn": 0, "audit": 0}
         rows = self.db.execute(
             f"SELECT effective_action, COUNT(*) AS n FROM incidents WHERE created_at >= ?{wh} GROUP BY effective_action",
-            [start] + args)
+            [start] + args,
+        )
         for r in rows:
             a = (r["effective_action"] or "alert").lower()
             if a in ("block", "quarantine"):
@@ -276,6 +351,28 @@ class OverviewInsights:
                 actions["warn"] += int(r["n"])
             else:
                 actions["audit"] += int(r["n"])
+
+        by_type = {"pan": 0, "nric_mykad": 0, "credentials": 0, "pii": 0}
+        type_rows = self.db.execute(
+            f"SELECT has_pan, has_sad, rules FROM incidents WHERE created_at >= ?{wh}",
+            [start] + args,
+        )
+        for r in type_rows:
+            if int(r.get("has_pan") or 0):
+                by_type["pan"] += 1
+            if int(r.get("has_sad") or 0):
+                by_type["credentials"] += 1
+            blob = r.get("rules") or ""
+            if isinstance(blob, (list, dict)):
+                blob = json.dumps(blob)
+            blob = str(blob)
+            if _DATA_TYPE_PATTERNS["nric_mykad"].search(blob):
+                by_type["nric_mykad"] += 1
+            if _DATA_TYPE_PATTERNS["credentials"].search(blob):
+                by_type["credentials"] += 1
+            if _DATA_TYPE_PATTERNS["pii"].search(blob):
+                by_type["pii"] += 1
+
         policy_cov = None
         mfa_cov = None
         if self.ctx.agents:
@@ -289,11 +386,21 @@ class OverviewInsights:
             users = self.ctx.accounts.list_users()
             if users:
                 mfa_cov = round(sum(1 for u in users if u.get("mfa_enrolled")) / len(users) * 100, 1)
+
+        top_rules = [
+            {"id": t.get("rule"), "name": t.get("name"), "incidents": t.get("incidents", 0),
+             "false_positives": t.get("false_positives", 0)}
+            for t in (rep.get("top_rules") or [])[:8]
+        ]
+
         return {
-            "mttr_hours": qual.get("median_hours_to_close") or qual.get("mean_hours_to_close"),
+            "mttr_hours": qual.get("median_hours_to_close"),
             "mttc_hours": qual.get("mean_hours_to_close"),
             "actions": actions,
             "by_channel": rep.get("totals", {}).get("by_channel", {}),
+            "by_data_type": by_type,
+            "false_positive_rate": qual.get("false_positive_rate"),
+            "top_triggered_policies": top_rules,
             "policy_coverage_pct": policy_cov,
             "mfa_coverage_pct": mfa_cov,
         }
