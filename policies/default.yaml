@@ -84,6 +84,7 @@ identifiers:
   my_mykad:       {detector: my_mykad}
   pk_cnic:        {detector: pk_cnic}
   credentials:    {detector: credentials}
+  crypto_wallet:  {detector: crypto_wallet}
   passport_mrz:   {detector: passport_mrz}       # ICAO 9303 machine-readable zone, all check digits valid
   source_code:    {detector: source_code}        # one hit per code-like line (density-gated)
   payroll:        {detector: payroll}            # payslip / payroll rows with amounts

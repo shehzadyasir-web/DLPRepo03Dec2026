@@ -21,6 +21,8 @@ import unicodedata
 from dataclasses import dataclass
 from typing import Callable, Iterable
 
+from .crypto_wallet import detect_crypto_wallet
+
 
 # --------------------------------------------------------------------------- helpers
 
@@ -407,6 +409,7 @@ BUILTIN: dict[str, Callable[[str], list[str]]] = {
     "source_code": detect_source_code,
     "payroll": detect_payroll,
     "customer_records": detect_customer_records,
+    "crypto_wallet": detect_crypto_wallet,
 }
 
 
