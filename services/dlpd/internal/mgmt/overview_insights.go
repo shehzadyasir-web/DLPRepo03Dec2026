@@ -246,10 +246,11 @@ func (s *Server) riskComponents(r *http.Request, p *Principal) map[string]float6
 	out["critical_age"] = age
 
 	start := time.Now().UTC().Add(-30 * 24 * time.Hour).Format("2006-01-02")
-	var blocked int
-	_ = s.queryRow(r.Context(), `SELECT COUNT(*) FROM incidents WHERE created_at >= ?`+wh+` AND effective_action IN ('block','quarantine')`,
-		append([]any{start}, args...)...).Scan(&blocked)
-	wb := float64(blocked) * 4.0
+	var would int
+	_ = s.queryRow(r.Context(), `SELECT COUNT(*) FROM incidents WHERE created_at >= ?`+wh+
+		` AND mode = 'monitor' AND desired_action IN ('block','quarantine')`,
+		append([]any{start}, args...)...).Scan(&would)
+	wb := float64(would) * 4.0
 	if wb > 100 {
 		wb = 100
 	}
@@ -267,7 +268,14 @@ func (s *Server) riskComponents(r *http.Request, p *Principal) map[string]float6
 		}
 	}
 	out["agents_unhealthy"] = ah
-	out["mfa_gap"] = 0.0
+	var nUsers, mfaEnrolled int
+	_ = s.queryRow(r.Context(), `SELECT COUNT(*) FROM console_users WHERE COALESCE(disabled, 0) = 0`).Scan(&nUsers)
+	if nUsers > 0 {
+		_ = s.queryRow(r.Context(), `SELECT COUNT(*) FROM console_users WHERE COALESCE(disabled, 0) = 0 AND mfa_enrolled_at IS NOT NULL AND mfa_enrolled_at != ''`).Scan(&mfaEnrolled)
+		out["mfa_gap"] = 100.0 - (float64(mfaEnrolled) / float64(nUsers) * 100.0)
+	} else {
+		out["mfa_gap"] = 0.0
+	}
 	out["compliance_fail"] = 0.0
 	panSad := `(has_pan = 1 OR has_sad = 1)`
 	if s.dialect == "postgresql" {
