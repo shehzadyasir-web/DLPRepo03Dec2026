@@ -97,6 +97,27 @@ def cef_audit(e: dict) -> str:
                                                                      if v not in (None, "")))
 
 
+def leef_incident(f: dict) -> str:
+    """IBM QRadar LEEF 2.0 (subset). Sent on the same syslog transport as CEF when enabled."""
+    rule = (f["rules"] or [{"id": "unknown", "name": "DLP incident"}])[0]
+    fields = {
+        "devTime": f.get("created_at", ""),
+        "usrName": f.get("user", ""),
+        "src": f.get("host", ""),
+        "dst": f.get("destination", ""),
+        "cat": f.get("channel", ""),
+        "sev": CEF_SEVERITY.get(f.get("severity"), 5),
+        "policy": rule.get("id", ""),
+        "policyName": rule.get("name", ""),
+        "incidentId": f.get("id", ""),
+        "mode": f.get("mode", ""),
+        "action": f.get("applied_action", ""),
+        "dataTypes": ",".join(f.get("data_types") or []),
+    }
+    body = "\t".join(f"{k}={_cef_ext(v)}" for k, v in fields.items() if v not in (None, ""))
+    return f"LEEF:2.0|DLPPrototype|SmartDLP|{PRODUCT_VERSION}|{rule.get('id', 'incident')}|{body}"
+
+
 def syslog_frame(msg: str, severity: str = "high", app: str = "dlp", host: str | None = None) -> str:
     """RFC 5424 line: facility local4 (20), severity mapped from the incident's."""
     sev = {"critical": 2, "high": 3, "medium": 4, "low": 5}.get(severity, 6)
@@ -201,7 +222,7 @@ class Notifier:
         self.mail_from = e.get("DLP_SMTP_FROM") or "dlp@localhost"
         self.mail_to = [x.strip() for x in (e.get("DLP_ALERT_EMAIL_TO") or "").split(",") if x.strip()]
         self.console_url = e.get("DLP_CONSOLE_URL") or None
-        if self.siem_format not in ("cef", "json"):
+        if self.siem_format not in ("cef", "leef", "json"):
             raise ValueError("DLP_SIEM_FORMAT must be cef or json")
         if self.webhook_format not in ("generic", "teams", "slack"):
             raise ValueError("DLP_WEBHOOK_FORMAT must be generic, teams or slack")
@@ -241,7 +262,12 @@ class Notifier:
             return
         f = incident_fields(inc)
         if self._siem:
-            line = cef_incident(f) if self.siem_format == "cef" else json.dumps({"type": "dlp_incident", **f}, default=str)
+            if self.siem_format == "cef":
+                line = cef_incident(f)
+            elif self.siem_format == "leef":
+                line = leef_incident(f)
+            else:
+                line = json.dumps({"type": "dlp_incident", **f}, default=str)
             self._put(("siem", syslog_frame(line, f.get("severity") or "medium")))
         if SEVERITY_RANK.get(f.get("severity"), 0) >= self.min_rank:
             if self.webhook:

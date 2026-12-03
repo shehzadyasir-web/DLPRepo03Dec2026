@@ -17,7 +17,7 @@ import pytest
 
 from conftest import auth
 from dlp import app as appmod
-from dlp.notify import Notifier, cef_incident, incident_fields, syslog_frame, webhook_body
+from dlp.notify import Notifier, cef_incident, incident_fields, leef_incident, syslog_frame, webhook_body
 
 PAN = "4111 1111 1111 1111"
 
@@ -137,6 +137,12 @@ INC = {"id": "INC-00000007", "created_at": "2026-11-29T10:00:00+00:00", "event_t
        "rules": [{"id": "R-PCI-001", "name": "Payment card numbers=sent|out"}],
        "summary": {"host": "WS-ERIN", "findings": [{"detector": "credit_card", "samples_redacted": ["411111******1111"]}]},
        "evidence_enc": "secret"}
+
+
+def test_leef_incident_format():
+    line = leef_incident(incident_fields(INC))
+    assert line.startswith("LEEF:2.0|DLPPrototype|SmartDLP|")
+    assert "incidentId=INC-00000007" in line
 
 
 def test_cef_is_escaped_and_carries_no_samples():
