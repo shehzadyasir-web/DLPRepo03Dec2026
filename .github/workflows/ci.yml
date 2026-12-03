@@ -63,6 +63,15 @@ jobs:
           go-version: "1.22"
       - working-directory: services/dlpd
         run: go test ./...
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Flask↔Go contract parity
+        env:
+          RUN_DLPD_PARITY: "1"
+        run: |
+          pip install -r requirements-lock.txt
+          python -m pytest tests/test_dlpd_contract_parity.py -q
 
   agent-linux:
     runs-on: ubuntu-24.04

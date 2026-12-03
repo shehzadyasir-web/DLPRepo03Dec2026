@@ -1,6 +1,8 @@
 # Go management API (`services/dlpd`) — migration status
 
-Flask remains the default. Enable incrementally with `DLP_GO_API_URL=http://127.0.0.1:8091` (Flask proxies listed routes in `dlp/go_proxy.py`).
+**Direction (owner-approved):** `dlpd` becomes the **only** server; Flask is retired after parity tests pass (see `docs/PYTHON-RETIREMENT.md`).
+
+Today Flask is still the default entrypoint. Incremental proxy: `DLP_GO_API_URL=http://127.0.0.1:8091` (`dlp/go_proxy.py`). Phase 1 adds static React console serving and `tests/test_dlpd_contract_parity.py`.
 
 ## Supported in Go (Phase 4–5)
 

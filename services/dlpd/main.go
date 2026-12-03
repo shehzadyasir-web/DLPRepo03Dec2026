@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"dlp.services/dlpd/internal/console"
 	"dlp.services/dlpd/internal/mgmt"
 )
 
@@ -26,14 +27,17 @@ func main() {
 			log.Fatalf("database: %v", err)
 		}
 		srv := mgmt.NewServer(dbase)
-		mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
+		mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"ok":true,"service":"dlpd"}`))
 		})
-		mux.HandleFunc("/v1/ready", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+		mux.HandleFunc("GET /v1/ready", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 		srv.Register(mux)
 		if !*apiOnly {
 			mux.HandleFunc("/v1/extract", extractHandler)
+		}
+		if console.Register(mux, "", findLegacyWeb()) {
+			log.Printf("console static UI enabled")
 		}
 		log.Printf("dlpd listening on %s (management API + worker)", *addr)
 		log.Fatal(http.ListenAndServe(*addr, mux))
@@ -92,6 +96,17 @@ func extractText(name string, data []byte) extractResponse {
 	default:
 		return extractResponse{Reason: "format delegated to python server or pdftotext: " + ext}
 	}
+}
+
+func findLegacyWeb() string {
+	wd, _ := os.Getwd()
+	for _, rel := range []string{"dlp/web", "../dlp/web", "../../dlp/web"} {
+		p := filepath.Clean(filepath.Join(wd, rel))
+		if _, err := os.Stat(filepath.Join(p, "index.html")); err == nil {
+			return p
+		}
+	}
+	return ""
 }
 
 func init() {
