@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import PageHeader from "../components/PageHeader";
 import { Me, api } from "../api";
 import { can } from "../lib/perm";
@@ -59,8 +60,8 @@ export default function PolicyPage({ me }: { me: Me }) {
 
   return (
     <div>
-      <PageHeader title="Policy">
-        <p className="muted">Active rules, custom detections, versions, and approval workflow.</p>
+      <PageHeader title="Policies" description="Active policy bundles, channel scope, and approval workflow.">
+        <Link to="/detection">+ Custom rule</Link>
       </PageHeader>
       {err && <p style={{ color: "var(--danger)" }}>{err}</p>}
       {msg && <p className="muted">{msg}</p>}
@@ -138,9 +139,6 @@ export default function PolicyPage({ me }: { me: Me }) {
               </tbody>
             </table>
           </div>
-          {can(me, "policy.draft") && (
-            <CustomRuleEditor onSaved={(t) => { setMsg(t); reload(); }} existing={catalog} />
-          )}
           {can(me, "policy.read") && (
             <div className="card">
               <h3>Versions</h3>
@@ -198,116 +196,6 @@ function AttachExisting({ catalog, refs, attachId, setAttachId, onDone }: {
         onDone(`Attached ${attachId}; draft v${res.draft_version} — test and approve.`);
       }}>Attach</button>
     </div>
-  );
-}
-
-function CustomRuleEditor({ onSaved, existing }: { onSaved: (t: string) => void; existing: CustomRule[] }) {
-  const [id, setId] = useState("CUST-");
-  const [name, setName] = useState("");
-  const [ruleType, setRuleType] = useState("keywords");
-  const [pattern, setPattern] = useState("");
-  const [keywords, setKeywords] = useState("");
-  const [extensions, setExtensions] = useState("pdf,docx");
-  const [severity, setSeverity] = useState("medium");
-  const [action, setAction] = useState("alert");
-  const [channels, setChannels] = useState("email,endpoint");
-  const [testText, setTestText] = useState("");
-  const [testOut, setTestOut] = useState("");
-  const [err, setErr] = useState("");
-
-  const spec = () => {
-    if (ruleType === "regex" || ruleType === "data_id") return { pattern };
-    if (ruleType === "keywords") return { keywords: keywords.split(",").map((x) => x.trim()).filter(Boolean) };
-    return { extensions: extensions.split(",").map((x) => x.trim()).filter(Boolean) };
-  };
-
-  const ruleBody = () => ({
-    id: id.trim().toUpperCase(),
-    name: name || id,
-    rule_type: ruleType,
-    severity,
-    action,
-    channels: channels.split(",").map((x) => x.trim()).filter(Boolean),
-    spec: ruleType === "data_id" ? { ...spec(), validator: "luhn" } : spec(),
-    enabled: true,
-  });
-
-  async function testLive() {
-    setErr("");
-    try {
-      const r = await api<{ matched: boolean; count: number; hits: string[] }>("/api/policy/custom-rules/test", {
-        method: "POST",
-        body: JSON.stringify({ rule: ruleBody(), text: testText }),
-      });
-      setTestOut(r.matched ? `Matched (${r.count}): ${r.hits.join(", ")}` : `No match (${r.count} hits)`);
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : "Test failed");
-    }
-  }
-
-  async function save(e: FormEvent) {
-    e.preventDefault();
-    setErr("");
-    try {
-      const r = await api<{ draft_version: number }>("/api/policy/custom-rules", {
-        method: "POST",
-        body: JSON.stringify({ ...ruleBody(), attach: true, comment: `custom rule ${id}` }),
-      });
-      onSaved(`Saved ${id}; policy draft v${r.draft_version} — test and get approver sign-off.`);
-    } catch (ex) {
-      setErr(ex instanceof Error ? ex.message : "Save failed");
-    }
-  }
-
-  async function cloneRule(r: CustomRule) {
-    setId(`${r.id}-COPY`.slice(0, 20));
-    setName(`${r.name} (copy)`);
-    setRuleType(r.rule_type);
-    setSeverity(r.severity);
-    setAction(r.action);
-    setChannels(r.channels.join(","));
-    if (r.spec.pattern) setPattern(String(r.spec.pattern));
-    if (r.spec.keywords) setKeywords((r.spec.keywords as string[]).join(", "));
-  }
-
-  return (
-    <form className="card" style={{ marginBottom: "1rem" }} onSubmit={save}>
-      <h3>Add custom rule</h3>
-      <p className="muted">Saves to the rule catalog and attaches to the active policy via a new draft (test → approve → signed bundle).</p>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: "0.5rem" }}>
-        <input required value={id} onChange={(e) => setId(e.target.value)} placeholder="CUST-001" />
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Display name" />
-        <select value={ruleType} onChange={(e) => setRuleType(e.target.value)}>
-          {RULE_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
-        </select>
-        <select value={severity} onChange={(e) => setSeverity(e.target.value)}>
-          {["low", "medium", "high", "critical"].map((s) => <option key={s} value={s}>{s}</option>)}
-        </select>
-        <select value={action} onChange={(e) => setAction(e.target.value)}>
-          {["alert", "warn", "block", "quarantine"].map((a) => <option key={a} value={a}>{a}</option>)}
-        </select>
-        <input value={channels} onChange={(e) => setChannels(e.target.value)} placeholder="channels" />
-      </div>
-      {(ruleType === "regex" || ruleType === "data_id") && (
-        <input value={pattern} onChange={(e) => setPattern(e.target.value)} placeholder="Regex pattern" style={{ width: "100%", marginTop: "0.5rem" }} />
-      )}
-      {ruleType === "keywords" && (
-        <input value={keywords} onChange={(e) => setKeywords(e.target.value)} placeholder="keyword1, keyword2" style={{ width: "100%", marginTop: "0.5rem" }} />
-      )}
-      {ruleType === "file_type" && (
-        <input value={extensions} onChange={(e) => setExtensions(e.target.value)} placeholder="pdf, docx" style={{ width: "100%", marginTop: "0.5rem" }} />
-      )}
-      <textarea value={testText} onChange={(e) => setTestText(e.target.value)} rows={3} placeholder="Sample text to test" style={{ width: "100%", marginTop: "0.5rem" }} />
-      <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.5rem", flexWrap: "wrap" }}>
-        <button type="button" className="secondary" onClick={testLive}>Test sample</button>
-        <button type="submit">Save, attach &amp; create draft</button>
-        {existing.slice(0, 5).map((r) => (
-          <button key={r.id} type="button" className="secondary" onClick={() => cloneRule(r)}>Clone {r.id}</button>
-        ))}
-      </div>
-      {testOut && <p className="muted">{testOut}</p>}
-      {err && <p style={{ color: "var(--danger)" }}>{err}</p>}
-    </form>
   );
 }
 

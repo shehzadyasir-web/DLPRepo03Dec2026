@@ -1,10 +1,13 @@
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { CSSProperties, FormEvent, ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Incident, api } from "../api";
 import { fmtTs } from "../lib/format";
+import PageHeader from "../components/PageHeader";
+import { redactSnippet } from "../lib/redact";
 
+type Finding = { detector?: string; kind?: string; confidence?: string; snippet?: string; redacted?: string };
 type IncidentDetail = Incident & {
-  summary?: string;
+  summary?: string | { findings?: Finding[]; text?: string };
   notes?: string[];
   rules?: { id: string; name: string }[];
   assignee?: string;
@@ -12,6 +15,7 @@ type IncidentDetail = Incident & {
   comments?: { ts: string; author: string; body: string }[];
   device?: string;
   event_ts?: string;
+  lineage?: string[];
 };
 
 const STATUSES = ["open", "in_progress", "resolved", "false_positive", "accepted_risk"];
@@ -30,6 +34,7 @@ export default function IncidentsPage() {
   const [sort, setSort] = useState<"newest" | "oldest">("newest");
   const [selected, setSelected] = useState<IncidentDetail | null>(null);
   const [drawerBusy, setDrawerBusy] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<"summary" | "findings" | "device">("summary");
 
   const openId = params.get("id");
 
@@ -94,8 +99,7 @@ export default function IncidentsPage() {
 
   return (
     <div>
-      <h1>Incidents</h1>
-      <p className="muted">Policy matches across channels (redacted summaries).</p>
+      <PageHeader title="Incidents" description="Investigate policy matches with redacted findings by default." />
       {err && <p style={{ color: "var(--danger)" }}>{err}</p>}
       <form
         className="card"
@@ -153,7 +157,7 @@ export default function IncidentsPage() {
             {sorted.map((i) => (
               <tr key={i.id} onClick={() => openDrawer(i.id)} className={openId === i.id ? "row-active" : ""}>
                 <td><code>{i.id}</code></td>
-                <td><span className={`badge ${i.severity}`}>{i.severity}</span></td>
+                <td><span className={`pill ${i.severity}`}>{i.severity}</span></td>
                 <td>{i.channel}</td>
                 <td>{i.outcome}</td>
                 <td>{i.status}</td>
@@ -175,30 +179,36 @@ export default function IncidentsPage() {
             <h2 style={{ margin: 0 }}><code>{selected.id}</code></h2>
             <button type="button" className="secondary" onClick={closeDrawer}>Close</button>
           </div>
-          <p><span className={`badge ${selected.severity}`}>{selected.severity}</span> · {selected.channel} · {selected.status}</p>
-          <p className="muted">{selected.summary}</p>
-          {selected.rules?.length ? (
-            <div>
-              <strong>Rules</strong>
-              <ul className="tight">{selected.rules.map((r) => <li key={r.id}><code>{r.id}</code> {r.name}</li>)}</ul>
-            </div>
-          ) : null}
-          <dl className="detail-list">
-            <dt>User</dt><dd>{selected.user || "—"}</dd>
-            <dt>Destination</dt><dd>{selected.destination || "—"}</dd>
-            <dt>Event time</dt><dd>{fmtTs(selected.event_ts || selected.created_at)}</dd>
-            <dt>Assignee</dt><dd>{selected.assignee || "—"}</dd>
-          </dl>
-          {selected.comments?.length ? (
-            <div>
-              <strong>Comments</strong>
-              <ul className="tight">
-                {selected.comments.map((c, idx) => (
-                  <li key={idx} className="muted">{fmtTs(c.ts)} — {c.author}: {c.body}</li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
+          <p>
+            <span className={`pill ${selected.severity}`}>{selected.severity}</span>{" "}
+            <span className="pill status-active">{selected.status}</span>
+          </p>
+          <div className="drawer-tabs">
+            {(["summary", "findings", "device"] as const).map((t) => (
+              <button key={t} type="button" className={drawerTab === t ? "on" : ""} onClick={() => setDrawerTab(t)}>{t}</button>
+            ))}
+          </div>
+          {drawerTab === "summary" && (
+            <>
+              <p className="muted">{typeof selected.summary === "string" ? selected.summary : selected.summary?.text || "—"}</p>
+              <dl className="detail-list">
+                <dt>Channel</dt><dd>{selected.channel}</dd>
+                <dt>User</dt><dd>{selected.user || "—"}</dd>
+                <dt>Destination</dt><dd>{selected.destination || "—"}</dd>
+                <dt>Event time</dt><dd>{fmtTs(selected.event_ts || selected.created_at)}</dd>
+                <dt>Assignee</dt><dd>{selected.assignee || "—"}</dd>
+              </dl>
+              <TimelineSection selected={selected} />
+            </>
+          )}
+          {drawerTab === "findings" && <FindingsTab selected={selected} />}
+          {drawerTab === "device" && (
+            <dl className="detail-list">
+              <dt>Device</dt><dd>{selected.device || "—"}</dd>
+              <dt>User</dt><dd>{selected.user || "—"}</dd>
+              <dt>Channel</dt><dd>{selected.channel}</dd>
+            </dl>
+          )}
           <ActionsSection title="Actions" busy={drawerBusy} onAssign={(assignee) => postAction(`/api/incidents/${selected.id}/assign`, { assignee })}
             onStatus={(st, resolution) => postAction(`/api/incidents/${selected.id}/status`, { status: st, resolution })}
             onComment={(body) => postAction(`/api/incidents/${selected.id}/comments`, { body })} />
@@ -236,6 +246,52 @@ function ActionsSection({ title, busy, onAssign, onStatus, onComment }: {
       <motionComment busy={busy} comment={comment} setComment={setComment} onComment={onComment} />
     </div>
   );
+}
+
+function findingsFrom(d: IncidentDetail): Finding[] {
+  if (d.summary && typeof d.summary === "object" && d.summary.findings) return d.summary.findings;
+  return [{ detector: d.rules?.[0]?.name || "policy", snippet: typeof d.summary === "string" ? d.summary : "", confidence: "likely" }];
+}
+
+function FindingsTab({ selected }: { selected: IncidentDetail }) {
+  const items = findingsFrom(selected);
+  return (
+    <div>
+      {items.map((f, i) => (
+        <motionCard key={i} className="card" style={{ marginBottom: 12 }}>
+          <p><span className={`pill ${f.confidence === "high" ? "critical" : "medium"}`}>{f.detector || "detector"}</span></p>
+          <p className="redacted">{redactSnippet(f.redacted || f.snippet || "", f.kind)}</p>
+        </motionCard>
+      ))}
+      {selected.lineage?.length ? (
+        <div>
+          <h4 className="card-title">Asset lineage</h4>
+          <ul className="tight">{selected.lineage.map((l, i) => <li key={i}>{l}</li>)}</ul>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function TimelineSection({ selected }: { selected: IncidentDetail }) {
+  const events = [
+    { ts: selected.created_at, label: "Incident created" },
+    ...(selected.comments || []).map((c) => ({ ts: c.ts, label: `${c.author}: ${c.body}` })),
+  ];
+  return (
+    <motionDiv>
+      <h4 className="card-title">Activity</h4>
+      <ul className="tight">{events.map((e, i) => <li key={i} className="muted">{fmtTs(e.ts)} — {e.label}</li>)}</ul>
+    </motionDiv>
+  );
+}
+
+function motionCard({ className, style, children }: { className: string; style?: CSSProperties; children: ReactNode }) {
+  return <div className={className} style={style}>{children}</div>;
+}
+
+function motionDiv({ children }: { children: ReactNode }) {
+  return <div>{children}</div>;
 }
 
 function motionComment({ busy, comment, setComment, onComment }: { busy: boolean; comment: string; setComment: (s: string) => void; onComment: (b: string) => void }) {

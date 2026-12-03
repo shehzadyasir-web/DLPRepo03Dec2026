@@ -11,6 +11,8 @@ import AuditPage from "./pages/Audit";
 import UsersPage from "./pages/Users";
 import ReportsPage from "./pages/Reports";
 import HealthPage from "./pages/Health";
+import DetectionPage from "./pages/Detection";
+import ConnectorsPage from "./pages/Connectors";
 import { Me, api, getToken } from "./api";
 
 export default function App() {
@@ -39,6 +41,8 @@ export default function App() {
         <Route path="/incidents" element={<IncidentsPage />} />
         <Route path="/compliance" element={<CompliancePage />} />
         <Route path="/policy" element={<PolicyPage me={me} />} />
+        <Route path="/detection" element={<DetectionPage me={me} />} />
+        <Route path="/connectors" element={<ConnectorsPage />} />
         <Route path="/agents" element={<AgentsPage />} />
         <Route path="/audit" element={<AuditPage />} />
         <Route path="/users" element={<UsersPage />} />
