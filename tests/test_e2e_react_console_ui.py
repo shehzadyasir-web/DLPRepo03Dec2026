@@ -17,11 +17,25 @@ UI_DIR = ROOT / "docs" / "ui"
 pytestmark = pytest.mark.skipif(not CHROME, reason="no Chrome/Chromium for browser tests")
 expect = pw.expect
 
+PAGES = [
+    ("after-overview.png", "/"),
+    ("after-incidents-drawer.png", "/incidents"),
+    ("after-reports.png", "/reports"),
+    ("after-policy.png", "/policy"),
+    ("after-detection-builder.png", "/detection"),
+    ("after-agents.png", "/agents"),
+    ("after-connectors.png", "/connectors"),
+    ("after-compliance.png", "/compliance"),
+    ("after-audit.png", "/audit"),
+    ("after-users.png", "/users"),
+    ("after-health.png", "/health"),
+]
+
 
 @pytest.fixture(scope="module")
 def react_stack(tmp_path_factory):
     from werkzeug.serving import make_server
-    from dlp.app import SYSTEM, create_app
+    from dlp.app import create_app
     from dlp.rbac import token_hash
     from conftest import USERS, CHANNEL_SCOPE
 
@@ -54,6 +68,12 @@ def page():
         b.close()
 
 
+def _auth(page, base: str):
+    page.goto(base + "/")
+    page.evaluate("""(tok) => sessionStorage.setItem('dlp_session', tok)""", "tok-sam")
+    page.reload()
+
+
 def _snap(page, name: str):
     if os.environ.get("DLP_UI_SNAPSHOT") != "1":
         return
@@ -69,12 +89,8 @@ def test_recharts_in_production_bundle():
 
 def test_overview_renders_with_static_token(react_stack, page):
     base = react_stack
+    _auth(page, base)
     page.goto(base + "/")
-    page.evaluate("""(tok) => sessionStorage.setItem('dlp_session', tok)""", "tok-sam")
-    page.reload()
-    page.goto(base + "/")
-    # Static human tokens work in dev_mode Flask app when session is API token — React expects dlps_ session.
-    # Assert React shell mounts (root not empty) and sidebar label visible when authenticated.
     if page.locator("text=Overview").count():
         expect(page.locator("text=Overview").first).to_be_visible()
     else:
@@ -90,3 +106,28 @@ def test_login_layout(react_stack, page):
     expect(page.locator("#pw-form")).to_be_visible()
     expect(page.locator("#lg-user")).to_be_visible()
     _snap(page, "after-login.png")
+
+
+@pytest.mark.skipif(os.environ.get("DLP_UI_SNAPSHOT") != "1", reason="set DLP_UI_SNAPSHOT=1 to capture PNGs")
+def test_capture_all_console_pages(react_stack, page):
+    base = react_stack
+    _auth(page, base)
+    for fname, path in PAGES:
+        page.goto(base + path)
+        page.wait_for_timeout(400)
+        if path == "/incidents":
+            row = page.locator("table.grid tbody tr").first
+            if row.count():
+                row.click()
+                page.wait_for_timeout(300)
+        _snap(page, fname)
+    page.goto(base + "/")
+    page.evaluate("() => { localStorage.setItem('dlp-theme', 'dark'); document.documentElement.classList.add('dark'); }")
+    page.reload()
+    page.wait_for_timeout(400)
+    _snap(page, "after-overview-dark.png")
+    page.goto(base + "/incidents")
+    page.wait_for_timeout(400)
+    if page.locator("table.grid tbody tr").first.count():
+        page.locator("table.grid tbody tr").first.click()
+    _snap(page, "after-incidents-dark.png")

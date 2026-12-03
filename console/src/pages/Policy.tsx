@@ -67,25 +67,38 @@ export default function PolicyPage({ me }: { me: Me }) {
       {msg && <p className="muted">{msg}</p>}
       {active && (
         <>
-          <div className="card" style={{ marginBottom: "1rem" }}>
-            <h2 style={{ marginTop: 0 }}>
-              Active v{active.version} · {active.name}
-              {active.stale ? <span className="badge high" style={{ marginLeft: "0.5rem" }}>stale</span> : null}
-            </h2>
-            <table className="grid">
+          <div className="card table-wrap" style={{ marginBottom: "1rem", overflowX: "auto" }}>
+            <table className="grid table-sticky">
               <thead>
                 <tr>
-                  <th>Channel</th>
-                  <th>Mode</th>
-                  <th>If policy unavailable</th>
+                  <th>Name</th>
+                  <th>Channels</th>
+                  <th>Rules</th>
+                  <th>Default action</th>
+                  <th>Status</th>
+                  <th>Updated</th>
+                  <th></th>
                 </tr>
               </thead>
               <tbody>
-                {Object.entries(active.channels).map(([ch, s]) => (
-                  <tr key={ch}>
-                    <td>{ch}</td>
-                    <td><span className={`badge ${s.mode === "enforce" ? "high" : "medium"}`}>{s.mode}</span></td>
-                    <td>{s.failure_mode}</td>
+                <tr className="row-active">
+                  <td><strong>{active.name}</strong></td>
+                  <td className="muted">{Object.keys(active.channels).join(", ")}</td>
+                  <td>{active.rules.length} ({active.custom_rule_refs?.length || 0} custom)</td>
+                  <td>mixed</td>
+                  <td><span className={`pill ${active.stale ? "high" : "status-active"}`}>{active.stale ? "stale" : "active"}</span></td>
+                  <td className="muted">v{active.version}</td>
+                  <td><button type="button" className="secondary" onClick={reload}>Open</button></td>
+                </tr>
+                {versions.filter((v) => v.status !== "active").slice(0, 5).map((v) => (
+                  <tr key={v.version}>
+                    <td>{active.name}</td>
+                    <td className="muted">—</td>
+                    <td>—</td>
+                    <td>—</td>
+                    <td><span className="pill medium">{v.status}</span></td>
+                    <td className="muted">{v.created_at}</td>
+                    <td className="muted">{v.author}</td>
                   </tr>
                 ))}
               </tbody>

@@ -42,7 +42,7 @@ export default function App() {
         <Route path="/compliance" element={<CompliancePage />} />
         <Route path="/policy" element={<PolicyPage me={me} />} />
         <Route path="/detection" element={<DetectionPage me={me} />} />
-        <Route path="/connectors" element={<ConnectorsPage />} />
+        <Route path="/connectors" element={<ConnectorsPage me={me} />} />
         <Route path="/agents" element={<AgentsPage />} />
         <Route path="/audit" element={<AuditPage />} />
         <Route path="/users" element={<UsersPage />} />

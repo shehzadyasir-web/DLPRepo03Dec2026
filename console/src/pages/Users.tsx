@@ -1,10 +1,9 @@
 import { FormEvent, useEffect, useState } from "react";
 import PageHeader from "../components/PageHeader";
+import { relativeTime } from "../lib/format";
 import { api } from "../api";
 
-const HUMAN_ROLES = [
-  "viewer", "analyst", "investigator", "policy_author", "policy_approver", "auditor", "admin", "user_admin",
-];
+const HUMAN_ROLES = ["viewer", "analyst", "investigator", "policy_author", "policy_approver", "auditor", "admin", "user_admin"];
 
 type UserRow = {
   username: string;
@@ -14,6 +13,7 @@ type UserRow = {
   mfa_enrolled: boolean;
   locked: boolean;
   must_change_password?: boolean;
+  last_login?: string;
 };
 
 export default function UsersPage() {
@@ -34,9 +34,7 @@ export default function UsersPage() {
     }
   }
 
-  useEffect(() => {
-    reload();
-  }, []);
+  useEffect(() => { reload(); }, []);
 
   async function createUser(e: FormEvent) {
     e.preventDefault();
@@ -63,7 +61,7 @@ export default function UsersPage() {
     setMsg("");
     try {
       const res = await api<{ temporary_password?: string }>(`/api/admin/users/${encodeURIComponent(u)}/${act}`, { method: "POST" });
-      if (res.temporary_password) setMsg(`Temporary password issued for ${u} (share out-of-band).`);
+      if (res.temporary_password) setMsg(`Temporary password for ${u} (share out-of-band).`);
       else setMsg(`${act.replace("-", " ")} applied to ${u}.`);
       reload();
     } catch (ex) {
@@ -75,57 +73,56 @@ export default function UsersPage() {
     setRoles((prev) => (prev.includes(r) ? prev.filter((x) => x !== r) : [...prev, r]));
   }
 
+  function mfaPill(u: UserRow) {
+    if (u.mfa_enrolled) return <span className="pill status-active">enrolled</span>;
+    if (u.must_change_password) return <span className="pill medium">pending enrolment</span>;
+    return <span className="pill high">not enrolled</span>;
+  }
+
   return (
     <div>
-      <PageHeader title="Users &amp; MFA">
-        <p className="muted">Console accounts, MFA enrollment, and lockout recovery.</p>
-      </PageHeader>
-      {err && <p style={{ color: "var(--danger)" }}>{err}</p>}
+      <PageHeader title="Users & MFA" description="Mandatory TOTP for every console session. Admins may reset MFA, not disable it globally." />
+      {err && <p style={{ color: "var(--trend-down-fg)" }}>{err}</p>}
       {msg && <p className="muted">{msg}</p>}
-      <form className="card" style={{ marginBottom: "1rem" }} onSubmit={createUser}>
-        <h3 style={{ marginTop: 0 }}>Create user</h3>
-        <p className="muted">New users receive a temporary password and must change it and enroll TOTP at first sign-in.</p>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.75rem" }}>
-          <input required value={username} onChange={(e) => setUsername(e.target.value)} placeholder="username@org.example" />
-          <input value={channels} onChange={(e) => setChannels(e.target.value)} placeholder="channels (optional, comma-separated)" style={{ flex: "1 1 12rem" }} />
+      <form className="card" style={{ marginBottom: 16 }} onSubmit={createUser}>
+        <h3 className="card-title">Invite user</h3>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
+          <input required value={username} onChange={(e) => setUsername(e.target.value)} placeholder="user@org.example" />
+          <input value={channels} onChange={(e) => setChannels(e.target.value)} placeholder="channels (optional)" style={{ flex: "1 1 12rem" }} />
+          <button type="submit">Invite</button>
         </div>
-        <div className="muted" style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginTop: "0.5rem" }}>
+        <div className="muted" style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
           {HUMAN_ROLES.map((r) => (
-            <label key={r} style={{ display: "flex", gap: "0.25rem", alignItems: "center" }}>
-              <input type="checkbox" checked={roles.includes(r)} onChange={() => toggleRole(r)} />
-              {r}
+            <label key={r} style={{ display: "flex", gap: 4 }}>
+              <input type="checkbox" checked={roles.includes(r)} onChange={() => toggleRole(r)} />{r}
             </label>
           ))}
         </div>
-        <button type="submit" style={{ marginTop: "0.75rem" }}>Create</button>
       </form>
-      <div className="card" style={{ overflowX: "auto" }}>
-        <table className="grid">
+      <div className="card table-wrap" style={{ overflowX: "auto" }}>
+        <table className="grid table-sticky">
           <thead>
             <tr>
-              <th>User</th>
+              <th>Name</th>
               <th>Roles</th>
-              <th>Channels</th>
+              <th>Last login</th>
               <th>MFA</th>
-              <th>Status</th>
-              <th>Actions</th>
+              <th>Account</th>
+              <th></th>
             </tr>
           </thead>
           <tbody>
             {users.map((u) => (
               <tr key={u.username}>
                 <td>{u.username}</td>
-                <td>{u.roles.join(", ")}</td>
-                <td className="muted">{u.channels.length ? u.channels.join(", ") : "all"}</td>
-                <td>{u.mfa_enrolled ? "enrolled" : u.must_change_password ? "pending first login" : "not enrolled"}</td>
-                <td>{u.disabled ? "disabled" : u.locked ? "locked" : "ok"}</td>
-                <td style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
-                  <button type="button" className="secondary" onClick={() => action(u.username, "reset-mfa")}>Reset MFA</button>
-                  <button type="button" className="secondary" onClick={() => action(u.username, "reset-password")}>Reset password</button>
+                <td className="muted">{u.roles.join(", ")}</td>
+                <td className="muted">{u.last_login ? relativeTime(u.last_login) : "—"}</td>
+                <td>{mfaPill(u)}</td>
+                <td>{u.disabled ? <span className="pill high">disabled</span> : u.locked ? <span className="pill medium">locked</span> : <span className="pill status-active">active</span>}</td>
+                <td style={{ whiteSpace: "nowrap" }}>
+                  <button type="button" className="secondary" onClick={() => action(u.username, "reset-mfa")}>Reset MFA</button>{" "}
+                  <button type="button" className="secondary" onClick={() => action(u.username, u.disabled ? "enable" : "disable")}>{u.disabled ? "Enable" : "Disable"}</button>{" "}
                   <button type="button" className="secondary" onClick={() => action(u.username, "unlock")}>Unlock</button>
-                  <button type="button" className="secondary" onClick={() => action(u.username, u.disabled ? "enable" : "disable")}>
-                    {u.disabled ? "Enable" : "Disable"}
-                  </button>
                 </td>
               </tr>
             ))}

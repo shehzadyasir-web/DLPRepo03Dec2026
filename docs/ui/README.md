@@ -1,13 +1,29 @@
 # Console UI screenshots
 
-Nightfall-inspired restyle (original DLP brand). Screenshots support PR review; they are not shipped in the product bundle.
+Nightfall-inspired restyle (original DLP brand). Assets support PR review; they are not shipped in the product bundle.
 
-| File | When |
+| File | Page |
 |------|------|
-| `before-overview.png` | Pre-restyle console (`3f80afd`, PR #9 head before restyle commit) |
-| `after-overview.png` | Overview KPI band, severity donut, charts |
-| `after-incidents-drawer.png` | Incidents list + investigation drawer (Summary / Findings) |
-| `after-login.png` | Split login + MFA layout |
-| `after-detection-builder.png` | Detection rules + custom rule slide-over |
+| `before-overview.png` | Pre-restyle baseline |
+| `after-overview.png` | Overview (light) |
+| `after-overview-dark.png` | Overview (dark) |
+| `after-incidents-drawer.png` | Incidents + drawer (light) |
+| `after-incidents-dark.png` | Incidents (dark) |
+| `after-reports.png` | Reports |
+| `after-policy.png` | Policies |
+| `after-detection-builder.png` | Detection rules |
+| `after-agents.png` | Agents |
+| `after-connectors.png` | Connectors |
+| `after-compliance.png` | Compliance (PCI tab) |
+| `after-audit.png` | Audit |
+| `after-users.png` | Users & MFA |
+| `after-health.png` | Health |
+| `after-login.png` | Login |
 
-Regenerate after shots: `DLP_UI_SNAPSHOT=1 python -m pytest tests/test_e2e_react_console_ui.py -q` (Chromium required).
+Regenerate:
+
+```bash
+DLP_UI_SNAPSHOT=1 python -m pytest tests/test_e2e_react_console_ui.py -q
+```
+
+Chromium required (`DLP_E2E_CHROME` or Playwright chromium on PATH).
