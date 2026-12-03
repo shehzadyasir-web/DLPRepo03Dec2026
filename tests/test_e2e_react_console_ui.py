@@ -39,6 +39,7 @@ def react_stack(tmp_path_factory):
     from dlp.rbac import token_hash
     from conftest import USERS, CHANNEL_SCOPE
 
+    prev_legacy = os.environ.get("DLP_LEGACY_CONSOLE")
     os.environ["DLP_LEGACY_CONSOLE"] = "0"
     tmp = tmp_path_factory.mktemp("react-ui")
     users = {n: {"roles": r, "token_sha256": token_hash(f"tok-{n}"), **({"channels": CHANNEL_SCOPE[n]}
@@ -58,6 +59,10 @@ def react_stack(tmp_path_factory):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{port}"
     srv.shutdown()
+    if prev_legacy is None:
+        os.environ.pop("DLP_LEGACY_CONSOLE", None)
+    else:
+        os.environ["DLP_LEGACY_CONSOLE"] = prev_legacy
 
 
 @pytest.fixture
