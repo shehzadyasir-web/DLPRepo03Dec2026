@@ -1,6 +1,6 @@
 # Bank Negara Malaysia RMiT evidence
 
-Open **Compliance** in the console to review RMiT evidence and PCI DSS v4.0.1. The RMiT report covers selected requirements from the September 2026 edition. NIST CSF 2.0 and PCI DSS references identify related outcomes and controls. Each framework has its own scope and assessment criteria. [BNM RMiT, Appendix 5 Part B](https://www.bnm.gov.my/media/zkjpfwdh/pd-rmit-sep26.pdf#page=52) · [PCI DSS v4.0.1](https://blog.pcisecuritystandards.org/just-published-pci-dss-v4-0-1) · [NIST CSF 2.0](https://www.nist.gov/publications/nist-cybersecurity-framework-csf-20)
+Open **Compliance** in the console to review RMiT evidence, **Malaysia PDPA** evidence ([PDPA-MALAYSIA.md](PDPA-MALAYSIA.md)), and PCI DSS v4.0.1. The RMiT report covers selected requirements from the September 2026 edition. NIST CSF 2.0 and PCI DSS references identify related outcomes and controls. Each framework has its own scope and assessment criteria. [BNM RMiT, Appendix 5 Part B](https://www.bnm.gov.my/media/zkjpfwdh/pd-rmit-sep26.pdf#page=52) · [PCI DSS v4.0.1](https://blog.pcisecuritystandards.org/just-published-pci-dss-v4-0-1) · [NIST CSF 2.0](https://www.nist.gov/publications/nist-cybersecurity-framework-csf-20)
 
 | RMiT reference | Application evidence | Institution verification |
 | --- | --- | --- |

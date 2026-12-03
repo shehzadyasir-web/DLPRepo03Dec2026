@@ -264,7 +264,10 @@ class Database:
 
     def reset(self) -> None:
         """Drop all DLP tables (tests only)."""
-        tables = ["agent_request_nonces", "incident_content", "agent_releases", "enrollment_tokens", "agent_requests", "agents", "console_sessions", "console_users", "comments", "exception_hits", "ingest_buffer", "connector_state", "incidents", "audit_log", "policy_tests", "policy_versions", "coverage_gaps"]
+        tables = ["notify_outbox", "agent_request_nonces", "incident_content", "agent_releases",
+                  "enrollment_tokens", "agent_requests", "agents", "console_sessions", "console_users", "comments",
+                  "exception_hits", "ingest_buffer", "connector_state", "incidents", "audit_log", "policy_tests",
+                  "policy_versions", "coverage_gaps"]
         for t in tables:
             self.execute(f"DROP TABLE IF EXISTS {t}" + (" CASCADE" if self.dialect == "postgresql" else ""))
 

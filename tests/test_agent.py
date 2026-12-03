@@ -375,7 +375,7 @@ def test_live_agent_offline_spool_and_enforcement(agent_bin, live, tmp_path):
         assert wait(lambda: list((ag.data / "spool").glob("*.evt")), 15), ag.log()
         sw.down = False
         assert wait(lambda: not list((ag.data / "spool").glob("*.evt")), 15), ag.log()
-        assert "replayed" in ag.log()
+        assert "spool drain:" in ag.log() and "sent=0" not in ag.log().split("spool drain")[-1]
         # enforcement: endpoint channel switched to enforce through the two-person policy lifecycle
         v = svc.propose_channel_mode(Channel.ENDPOINT, "enforce", Principal("paul", ["policy_author"]), "CHG-9 pilot")
         svc.test_version(v, Principal("paul", ["policy_author"]))

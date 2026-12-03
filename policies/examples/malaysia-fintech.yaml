@@ -1,0 +1,19 @@
+# Malaysia fintech overlay: PDPA compliance tags on additional rules (merge into default.yaml).
+rules:
+  - id: R-PDPA-MYKAD-EXFIL
+    name: MyKad number leaving the organization (PDPA sensitive personal data)
+    severity: high
+    action: alert
+    channels: [endpoint, email, cloud, network]
+    compliance: ["PDPA-2010:s.40", "PDPA-2010:s.9", "BNM-RMiT:Appendix-5-B.4"]
+    when: {identifiers: [my_mykad], min_matches: 1}
+    scope: {external_only: true}
+
+  - id: R-PDPA-BREACH-NOTIFY
+    name: Critical credential or PAN leak (support breach assessment)
+    severity: critical
+    action: alert
+    channels: [endpoint, email, cloud, network]
+    compliance: ["PDPA-2010:s.44A", "PCI-DSS-4.0.1:12.10.1"]
+    when: {identifiers: [credentials, pci_card], min_matches: 1}
+    scope: {external_only: true}

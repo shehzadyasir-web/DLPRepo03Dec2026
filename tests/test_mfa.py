@@ -155,6 +155,24 @@ def test_concurrent_use_of_one_code_succeeds_once(F):
     assert sorted(results) == [200, 401, 401, 401]
 
 
+def test_concurrent_recovery_code_succeeds_once(F):
+    _, codes, _ = F.enroll()
+    toks = [F.mfa_token() for _ in range(4)]
+    code = codes[2]
+    results = []
+    app = F.app
+
+    def go(t):
+        with app.test_client() as c:
+            results.append(c.post("/api/auth/mfa/verify", json={"recovery_code": code},
+                                  headers={"Authorization": f"Bearer {t}"}).status_code)
+
+    ts = [threading.Thread(target=go, args=(t,)) for t in toks]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert sorted(results) == [200, 401, 401, 401]
+
+
 def test_lockout_and_no_enumeration(F, client):
     _, _, secret = F.enroll()
     unknown = F.post("/api/auth/login", {"username": "nobody@acme.example", "password": "x" * 14})

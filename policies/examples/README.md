@@ -13,3 +13,4 @@ engine, so these examples stay loadable.
 | `source-code-protection.yaml` | Source code to USB / personal cloud: block with IT override; engineering share exempt |
 | `full-content-evidence.yaml` | Turn on full-content capture for high-severity endpoint and email incidents (30 days) |
 | `fail-closed-cde.yaml` | Endpoint channel enforcing, fail-closed, for CDE admin workstations |
+| `malaysia-fintech.yaml` | PDPA / RMiT compliance tags for MyKad exfiltration and breach-assessment alerts |

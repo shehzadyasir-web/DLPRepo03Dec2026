@@ -92,6 +92,8 @@ class Settings:
     session_idle_minutes: int = 15             # PCI DSS 8.2.8
     agent_require_enrollment: bool = False     # production default True: agents must use per-device credentials
     session_max_hours: int = 12
+    go_api_url: str | None = None
+    legacy_console: bool = False
 
     @property
     def production(self) -> bool:
@@ -145,6 +147,8 @@ class Settings:
         s.session_idle_minutes = int(e.get("DLP_SESSION_IDLE_MINUTES", "15"))
         s.agent_require_enrollment = e.get("DLP_AGENT_REQUIRE_ENROLLMENT", "1" if s.env == "production" else "0") == "1"
         s.session_max_hours = int(e.get("DLP_SESSION_MAX_HOURS", "12"))
+        s.go_api_url = e.get("DLP_GO_API_URL") or None
+        s.legacy_console = e.get("DLP_LEGACY_CONSOLE") == "1"
         if e.get("DLP_OIDC_ISSUER"):
             cid = e.get("DLP_OIDC_CLIENT_ID", "")
             try:

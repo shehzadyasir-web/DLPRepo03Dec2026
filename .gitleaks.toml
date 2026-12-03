@@ -1,0 +1,13 @@
+# Phase 0: scan Git history for accidental secrets; synthetic test fixtures are allow-listed.
+title = "DLP gitleaks"
+
+[allowlist]
+description = "Known synthetic credentials in fixtures, tests and dev bootstrap"
+paths = [
+  '''fixtures/''',
+  '''tests/''',
+  '''scripts/init_dev.py''',
+  '''deploy/compose.env.example''',
+  '''docs/''',
+  '''policies/''',
+]

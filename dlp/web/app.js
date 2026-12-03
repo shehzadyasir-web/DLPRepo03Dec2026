@@ -203,7 +203,7 @@ const PAGES = {
   policy: ["Policy", "Active rules, two-person change control, and Test this sample (classifier preview)."],
   health: ["Health & coverage", "What is actually covered: connectors, fail-open misses, unsigned builds, USB post-write, and channel limits."],
   agents: ["Endpoint agents", "Windows agents (console vs installed service), enrollment, signed releases and approval codes. Policy user groups come from a directory file dump, not live IdP sync."],
-  pci: ["Compliance", "Bank Negara Malaysia RMiT evidence and PCI DSS v4.0.1 control status."],
+  pci: ["Compliance", "Malaysia PDPA, BNM RMiT evidence and PCI DSS v4.0.1 control status."],
   audit: ["Audit log", "Tamper-evident record of every sign-in, change and data access (hash-chained)."],
   users: ["Users", "Console accounts, roles, MFA. Policy groups are loaded from a JSON/SCIM file dump, not live directory sync."],
 };
@@ -216,7 +216,7 @@ function showTab(name) {
   closeDrawer();
   ({ overview: refreshOverview, incidents: refreshIncidents, policy: refreshPolicy, health: refreshHealth, audit: refreshAudit,
      reports: () => window.DLPReports.show(), users: refreshUsers,
-     pci: () => { refreshRmit(); refreshPci(); }, agents: refreshAgents })[name]();
+     pci: () => { refreshRmit(); refreshPdpa(); refreshPci(); }, agents: refreshAgents })[name]();
 }
 
 // ------------------------------------------------------------------ incidents
@@ -1204,7 +1204,29 @@ function initAgentForms() {
   }));
 }
 
-// ------------------------------------------------------------------ PCI DSS
+// ------------------------------------------------------------------ Compliance (PDPA, RMiT, PCI)
+async function refreshPdpa() {
+  const meta = $("#pdpa-meta");
+  const body = $("#pdpa-body");
+  $("#pdpa-csv").hidden = true;
+  meta.textContent = "Loading PDPA evidence…";
+  body.replaceChildren();
+  try {
+    const r = await api("/api/compliance/pdpa");
+    meta.textContent = `Policy ${r.policy_state} · Generated ${fmt(r.generated_at)}`;
+    $("#pdpa-disclaimer").textContent = r.disclaimer || "";
+    body.replaceChildren(...r.controls.map((c) => h("tr", {},
+      h("td", {}, c.reference),
+      h("td", {}, c.topic),
+      h("td", {}, c.related || ""),
+      h("td", {}, c.application_evidence),
+      h("td", {}, c.institution_review))));
+    $("#pdpa-csv").hidden = !can("report.export");
+  } catch {
+    meta.textContent = "PDPA evidence is unavailable.";
+  }
+}
+
 async function refreshRmit() {
   const meta = $("#rmit-meta");
   const body = $("#rmit-body");
@@ -1298,6 +1320,7 @@ document.addEventListener("DOMContentLoaded", () => {
   for (const [id, endpoint, name] of [
     ["pci-csv", "/api/compliance/pci.csv", "pci-dss-4.0.1-evidence.csv"],
     ["rmit-csv", "/api/compliance/rmit.csv", "bnm-rmit-evidence.csv"],
+    ["pdpa-csv", "/api/compliance/pdpa.csv", "pdpa-evidence.csv"],
   ]) $(`#${id}`).addEventListener("click", async (e) => {
     e.preventDefault();
     const res = await fetch(endpoint, { headers: { Authorization: `Bearer ${state.token}` } });

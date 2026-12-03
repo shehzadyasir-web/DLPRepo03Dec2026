@@ -58,6 +58,9 @@ class ExtractionBudget:
         self.bytes += n
         return self.members <= MAX_MEMBERS and self.bytes <= MAX_TOTAL_BYTES
 
+    def exhausted(self) -> bool:
+        return self.members > MAX_MEMBERS or self.bytes > MAX_TOTAL_BYTES
+
 
 def _declared_over_limit(info: zipfile.ZipInfo) -> bool:
     if info.file_size > MAX_TOTAL_BYTES:
@@ -106,6 +109,8 @@ def extract_parts(name: str, data: bytes, labels: list[str], depth: int = 0,
         if ext in OOXML_EXT:
             texts, total = [], 0
             for info in zf.infolist():
+                if budget.exhausted():
+                    break
                 if info.flag_bits & 0x1:
                     return [ContentPart(name, None, len(data), sha, labels, False, "password-protected document")]
                 if not (info.filename.endswith(".xml") and ("word/" in info.filename or "xl/sharedStrings" in info.filename
@@ -123,6 +128,8 @@ def extract_parts(name: str, data: bytes, labels: list[str], depth: int = 0,
             return [ContentPart(name, None, len(data), sha, labels, False, f"archive nesting deeper than {MAX_DEPTH}")]
         out = [ContentPart(name, "", len(data), sha, labels)]   # container record (for fingerprint / audit)
         for info in zf.infolist():
+            if budget.exhausted():
+                break
             if info.is_dir():
                 continue
             member = f"{name}/{info.filename}"

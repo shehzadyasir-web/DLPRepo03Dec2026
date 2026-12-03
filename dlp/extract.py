@@ -26,6 +26,7 @@ MAX_IMAGE = 10 << 20
 MAX_PIXELS = 40_000_000          # decompression-bomb guard for images
 TIMEOUT = 30
 MEM_LIMIT = 768 << 20
+MAX_SUBPROCESS_OUTPUT = 4 << 20   # cap stdout/stderr retained in the parent (hostile children)
 
 
 @dataclass
@@ -39,6 +40,12 @@ def _limits():                     # runs in the child before exec
     resource.setrlimit(resource.RLIMIT_CPU, (TIMEOUT, TIMEOUT))
     resource.setrlimit(resource.RLIMIT_AS, (MEM_LIMIT, MEM_LIMIT))
     os.setsid()
+
+
+def _cap_output(blob: bytes) -> bytes:
+    if len(blob) <= MAX_SUBPROCESS_OUTPUT:
+        return blob
+    return blob[:MAX_SUBPROCESS_OUTPUT]
 
 
 class _WinJob:
@@ -106,7 +113,7 @@ def _run(cmd: list[str], data: bytes | None = None, mem: int = MEM_LIMIT,
          cpu: int = TIMEOUT) -> tuple[int, bytes, bytes]:
     if resource is not None:
         p = subprocess.run(cmd, input=data, capture_output=True, timeout=TIMEOUT, preexec_fn=_limits, check=False)
-        return p.returncode, p.stdout, p.stderr
+        return p.returncode, _cap_output(p.stdout), _cap_output(p.stderr)
     # Windows: start suspended is not exposed by subprocess, so the child is assigned to the job immediately
     # after creation; it cannot have read the (hostile) input yet because stdin is only written afterwards.
     job = _WinJob(mem, cpu) if sys.platform == "win32" else None
@@ -120,7 +127,7 @@ def _run(cmd: list[str], data: bytes | None = None, mem: int = MEM_LIMIT,
                 p.kill()
                 raise
         out, err = p.communicate(data, timeout=TIMEOUT)
-        return p.returncode, out, err
+        return p.returncode, _cap_output(out), _cap_output(err)
     except subprocess.TimeoutExpired:
         p.kill()
         p.communicate()
@@ -134,7 +141,36 @@ def ocr_enabled() -> bool:
     return os.environ.get("DLP_OCR", "1") == "1" and shutil.which("tesseract") is not None
 
 
+def _extract_via_go_worker(name: str, data: bytes) -> Extracted | None:
+    url = os.environ.get("DLP_GO_WORKER_URL")
+    if not url:
+        return None
+    import base64
+    import json
+    import urllib.request
+    body = json.dumps({"filename": name, "data_base64": base64.b64encode(data).decode()}).encode()
+    req = urllib.request.Request(url.rstrip("/") + "/v1/extract", data=body,
+                                 headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+            got = json.loads(r.read())
+    except Exception as e:  # noqa: BLE001
+        return Extracted(None, f"worker error: {type(e).__name__}")
+    if got.get("text"):
+        return Extracted(got["text"], method=got.get("method") or "worker")
+    return Extracted(None, got.get("reason") or "worker returned no text")
+
+
 def extract(name: str, data: bytes) -> Extracted:
+    via_worker = _extract_via_go_worker(name, data)
+    if via_worker is not None and (via_worker.text is not None or via_worker.reason):
+        if via_worker.text is not None:
+            return via_worker
+        ext = os.path.splitext(name.lower())[1]
+        if via_worker.reason and "delegated" in via_worker.reason and ext in PDF_EXT | IMAGE_EXT:
+            pass  # fall through to local pdftotext/OCR
+        elif via_worker.reason and "delegated" not in (via_worker.reason or ""):
+            return via_worker
     ext = os.path.splitext(name.lower())[1]
     try:
         if ext in PDF_EXT:

@@ -299,3 +299,15 @@ CREATE TABLE IF NOT EXISTS agent_request_nonces (
     PRIMARY KEY (agent_id, nonce)
 );
 CREATE INDEX IF NOT EXISTS agent_request_nonce_expiry ON agent_request_nonces(expires_at);
+CREATE TABLE IF NOT EXISTS notify_outbox (
+  id BIGSERIAL PRIMARY KEY,
+  delivery_id TEXT NOT NULL UNIQUE,
+  kind TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  attempts INTEGER NOT NULL DEFAULT 0,
+  next_attempt_at BIGINT NOT NULL,
+  created_at BIGINT NOT NULL,
+  last_error TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_notify_outbox_poll ON notify_outbox (status, next_attempt_at);

@@ -177,6 +177,7 @@ def wired(db, users_file, tmp_path, monkeypatch):
     a = appmod.create_app("ignored://", users_file, tmp_path / "data", dev_mode=True, notifier=n)
     yield a, n, udp, tcp, hook, smtp
     udp.stop = True
+    n.close()
     for s in (tcp, hook, smtp):
         s.shutdown()
 
@@ -231,4 +232,5 @@ def test_udp_json_and_failure_is_counted_not_raised(db, users_file, tmp_path, mo
     assert ids and n.flush(15)
     assert wait(lambda: any(json.loads(m.split(" - - - ", 1)[1]).get("id") == ids[0] for m in udp.msgs))
     assert n.stats["failed"] >= 1 and n.stats["last_error"].startswith("webhook:")
+    n.close()
     udp.stop = True

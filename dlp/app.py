@@ -28,7 +28,7 @@ from .models import Channel
 from .notify import Notifier
 from .agents import AgentService, summarize as agent_summary
 from .pci import PciCompliance, run_maintenance
-from . import rmit
+from . import pdpa, rmit
 from .policy import PolicyError
 from .idfile import apply_to_accounts, load_identity_files
 from .rbac import Directory, Principal
@@ -37,7 +37,10 @@ from .service import DlpService, Forbidden, LifecycleError
 from .store import AUDIT_ORIGIN, STATUSES, Store, load_key
 
 ROOT = Path(__file__).resolve().parents[1]
-WEB = Path(__file__).resolve().parent / "web"
+_WEB_LEGACY = Path(__file__).resolve().parent / "web"
+_WEB_REACT = _WEB_LEGACY / "dist"
+WEB = _WEB_REACT if (_WEB_REACT / "index.html").is_file() else _WEB_LEGACY
+REACT_CONSOLE = WEB == _WEB_REACT
 SYSTEM = Principal("system:fixture-loader", ["ingest_service"])
 log = logging.getLogger("dlp.http")
 
@@ -108,7 +111,7 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     authn.device = agents.authenticate_device
     agents.pilot_lookup = svc.pilot_policy_for          # pilot policies per device group
     # SIEM / webhook / e-mail alerts (dlp/notify.py); off unless configured by environment variables
-    notify = notifier if notifier is not None else Notifier.from_env()
+    notify = notifier if notifier is not None else Notifier.from_env(db=db)
     if notify.enabled:
         svc.notifier = notify
         store.on_audit = notify.audit
@@ -132,6 +135,27 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         g.t0 = time.perf_counter()
         # PCI DSS 10.2.2: origination of every audited event
         AUDIT_ORIGIN.set({"ip": request.remote_addr, "ua": (request.user_agent.string or "")[:200]})
+
+    if cfg.go_api_url:
+        import os as _os
+
+        _os.environ["DLP_GO_API_URL"] = cfg.go_api_url
+
+    @app.before_request
+    def _go_api_proxy():
+        from .go_proxy import try_proxy
+
+        hit = try_proxy(request)
+        if hit is None:
+            return None
+        payload, status, hdrs = hit
+        if isinstance(payload, dict):
+            resp = jsonify(payload)
+            resp.status_code = status
+            for k, v in hdrs.items():
+                resp.headers[k] = v
+            return resp
+        return Response(payload, status=status, headers=hdrs)
 
     @app.after_request
     def headers(resp):
@@ -295,10 +319,16 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     def body() -> dict:
         return request.get_json(silent=True) or {}
 
+    web = _WEB_LEGACY if cfg.legacy_console else (
+        _WEB_REACT if (_WEB_REACT / "index.html").is_file() else _WEB_LEGACY)
+    react = web == _WEB_REACT
+    app.config["WEB_ROOT"] = web
+    app.config["REACT_CONSOLE"] = react
+
     # ------------------------------------------------------------------ dashboard
     @app.get("/")
     def index():
-        return send_from_directory(WEB, "index.html")
+        return send_from_directory(web, "index.html")
 
     @app.get("/favicon.ico")
     def favicon():
@@ -306,7 +336,18 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
 
     @app.get("/static/<path:name>")
     def static_files(name):
-        return send_from_directory(WEB, name)
+        root = web
+        if react and name.startswith("assets/") and not (web / name).is_file():
+            root = _WEB_LEGACY
+        return send_from_directory(root, name)
+
+    if react:
+        @app.get("/<path:spa_path>")
+        def spa_shell(spa_path: str):
+            if spa_path.startswith("api/") or spa_path == "favicon.ico":
+                from flask import abort
+                abort(404)
+            return send_from_directory(web, "index.html")
 
     # ------------------------------------------------------------------ identity
     @app.post("/api/auth/recovery-codes")
@@ -910,6 +951,21 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     @auth("compliance.read")
     def compliance_rmit():
         return jsonify(rmit.report(svc, g.principal.channels))
+
+    @app.get("/api/compliance/pdpa")
+    @auth("compliance.read")
+    def compliance_pdpa():
+        return jsonify(pdpa.report(svc, store, cfg, g.principal.channels, notifier))
+
+    @app.get("/api/compliance/pdpa.csv")
+    @auth("compliance.read")
+    def compliance_pdpa_csv():
+        if not g.principal.can("report.export"):
+            return deny(403, "missing permission report.export", "report.export")
+        evidence = pdpa.report(svc, store, cfg, g.principal.channels, notifier)
+        store.audit(g.principal.username, "report.export", "pdpa-evidence.csv")
+        return Response(pdpa.to_csv(evidence), mimetype="text/csv", headers={
+            "Content-Disposition": f'attachment; filename="pdpa-evidence-{evidence["generated_at"][:10]}.csv"'})
 
     @app.get("/api/compliance/rmit.csv")
     @auth("compliance.read")

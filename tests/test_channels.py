@@ -9,7 +9,7 @@ import json
 import zipfile
 from email.message import EmailMessage
 
-from dlp.connectors.email import extract_parts
+from dlp.connectors.email import ExtractionBudget, extract_parts
 from dlp.fixtures import load_email_batch
 from dlp.models import Channel
 
@@ -125,6 +125,16 @@ class TestEmail:
         parts = extract_parts("bomb.docx", doc.getvalue(), [])
         assert any(not p.inspectable and "compression ratio" in (p.reason or "") for p in parts)
         assert all((p.text or "") == "" or len(p.text) < 1000 for p in parts)
+
+    def test_zip_member_budget_stops_enumeration(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            for i in range(250):
+                z.writestr(f"m{i}.txt", b"4111 1111 1111 1111")
+        budget = ExtractionBudget()
+        parts = extract_parts("many.zip", buf.getvalue(), [], budget=budget)
+        assert budget.members <= 201
+        assert len([p for p in parts if p.name.endswith(".txt")]) < 250
 
     def test_smime_body_reported(self, svc, P):
         msg = EmailMessage()

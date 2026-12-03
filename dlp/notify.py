@@ -182,8 +182,12 @@ def post_json(url: str, body: dict, timeout: float = 10.0) -> None:
 # ---------------------------------------------------------------------------- the notifier
 class Notifier:
     def __init__(self, env: dict | None = None, sender_factory: Callable[..., Any] = SyslogSender,
-                 post: Callable[[str, dict], None] = post_json, smtp_factory: Callable[..., Any] = smtplib.SMTP):
+                 post: Callable[[str, dict], None] = post_json, smtp_factory: Callable[..., Any] = smtplib.SMTP,
+                 db: Any = None):
         e = env or {}
+        self._db = db
+        default_durable = "1" if e.get("DLP_ENV") == "production" else "0"
+        self._durable = e.get("DLP_NOTIFY_DURABLE", default_durable) == "1" and db is not None
         self.siem_url = e.get("DLP_SIEM_SYSLOG") or None
         self.siem_format = (e.get("DLP_SIEM_FORMAT") or "cef").lower()
         self.siem_audit = e.get("DLP_SIEM_AUDIT") == "1"
@@ -209,23 +213,27 @@ class Notifier:
         self._q: queue.Queue = queue.Queue(maxsize=10000)
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._closed = False
 
     @classmethod
-    def from_env(cls) -> "Notifier":
+    def from_env(cls, db: Any = None) -> "Notifier":
         import os
-        return cls(dict(os.environ))
+        return cls(dict(os.environ), db=db)
 
     @property
     def enabled(self) -> bool:
         return bool(self._siem or self.webhook or (self.smtp_host and self.mail_to))
 
     def status(self) -> dict:
+        from . import outbox
+        depth = outbox.depth(self._db) if self._durable else self._q.qsize()
         return {"siem": f"{self.siem_format} via {urlparse(self.siem_url).scheme}" if self.siem_url else None,
                 "siem_audit": self.siem_audit and bool(self.siem_url),
                 "webhook": self.webhook_format if self.webhook else None,
                 "email_recipients": len(self.mail_to) if self.smtp_host else 0,
                 "alert_min_severity": next(k for k, v in SEVERITY_RANK.items() if v == self.min_rank),
-                "queue_depth": self._q.qsize(), **self.stats}
+                "durable_outbox": self._durable, "queue_depth": depth, **self.stats}
 
     # -- producers (called on the request thread; never block, never raise)
     def incident(self, inc: dict) -> None:
@@ -249,6 +257,14 @@ class Notifier:
         self._put(("siem", syslog_frame(line, sev, app="dlp-audit")))
 
     def _put(self, item) -> None:
+        if self._durable:
+            from . import outbox
+            kind, payload = item
+            body = {"line": payload} if kind == "siem" else payload
+            outbox.enqueue(self._db, kind, body)
+            self.stats["queued"] += 1
+            self._ensure_worker()
+            return
         try:
             self._q.put_nowait(item)
             self.stats["queued"] += 1
@@ -265,19 +281,57 @@ class Notifier:
                 self._thread.start()
 
     def _run(self) -> None:
-        while True:
-            item = self._q.get()
+        if self._durable:
+            from . import outbox
+            while not self._stop.is_set():
+                row = outbox.claim_one(self._db)
+                if not row:
+                    if self._stop.wait(0.5):
+                        break
+                    continue
+                kind, payload = row["kind"], row["payload"]
+                item = (kind, payload["line"] if kind == "siem" else payload)
+                if self._deliver_with_retry(item, attempts=3):
+                    outbox.mark_sent(self._db, row["id"])
+                else:
+                    outbox.mark_failed(self._db, row["id"], row["attempts"],
+                                       self.stats.get("last_error") or "delivery failed")
+            return
+        while not self._stop.is_set():
+            try:
+                item = self._q.get(timeout=0.5)
+            except queue.Empty:
+                continue
+            if item is None:
+                self._q.task_done()
+                break
             try:
                 self._deliver_with_retry(item)
             finally:
                 self._q.task_done()
 
-    def _deliver_with_retry(self, item, attempts: int = 3) -> None:
+    def close(self, timeout: float = 2.0) -> None:
+        """Stop the background worker (tests and graceful shutdown)."""
+        if self._closed:
+            return
+        self._closed = True
+        self._stop.set()
+        if not self._durable:
+            try:
+                self._q.put_nowait(None)
+            except queue.Full:
+                pass
+        with self._lock:
+            t = self._thread
+        if t is not None and t.is_alive():
+            t.join(timeout)
+
+    def _deliver_with_retry(self, item, attempts: int = 3) -> bool:
         for i in range(attempts):
             try:
                 self._deliver(item)
                 self.stats["sent"] += 1
-                return
+                return True
             except Exception as e:  # noqa: BLE001 - any transport error: retry, then count
                 err = f"{item[0]}: {e}"
                 if i == attempts - 1:
@@ -285,8 +339,9 @@ class Notifier:
                     self.stats["last_error"] = err[:300]
                     self.stats["last_error_at"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
                     log.warning("notification failed", extra={"fields": {"error": err[:300]}})
-                    return
+                    return False
                 time.sleep(0.5 * (2 ** i))
+        return False
 
     def _deliver(self, item) -> None:
         kind, payload = item
