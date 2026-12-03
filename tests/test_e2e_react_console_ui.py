@@ -39,6 +39,7 @@ def react_stack(tmp_path_factory):
     from dlp.rbac import token_hash
     from conftest import USERS, CHANNEL_SCOPE
 
+    os.environ["DLP_LEGACY_CONSOLE"] = "0"
     tmp = tmp_path_factory.mktemp("react-ui")
     users = {n: {"roles": r, "token_sha256": token_hash(f"tok-{n}"), **({"channels": CHANNEL_SCOPE[n]}
                                                                          if n in CHANNEL_SCOPE else {})}
