@@ -171,6 +171,8 @@ class Settings:
                                   if x.strip()),
                 mfa_acr=frozenset(x.strip() for x in e.get("DLP_OIDC_MFA_ACR", "").split(",") if x.strip()),
                 acr_values=e.get("DLP_OIDC_ACR_VALUES") or None)
+        if s.production and e.get("DLP_ALLOW_STATIC_HUMAN_TOKENS") == "1":
+            raise ConfigError("DLP_ALLOW_STATIC_HUMAN_TOKENS=1 is not allowed in production (it bypasses MFA)")
         s.validate()
         return s
 

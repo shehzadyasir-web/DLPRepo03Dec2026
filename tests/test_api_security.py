@@ -123,4 +123,5 @@ def test_dev_endpoints_disabled_when_not_dev(db, users_file, tmp_path, monkeypat
     monkeypatch.setattr(appmod, "Database", lambda url: db)
     a = appmod.create_app("ignored://", users_file, tmp_path / "d2", dev_mode=False).test_client()
     assert a.get("/api/dev/users").status_code == 404
-    assert a.post("/api/dev/load-fixtures", headers={"Authorization": "Bearer tok-sam"}).status_code == 404
+    # Human static tokens are refused outside dev mode; auth runs before the dev-only 404.
+    assert a.post("/api/dev/load-fixtures", headers={"Authorization": "Bearer tok-sam"}).status_code == 401

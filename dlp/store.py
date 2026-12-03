@@ -892,7 +892,7 @@ class Store:
                    channels_json=excluded.channels_json, spec_json=excluded.spec_json, scope_json=excluded.scope_json,
                    compliance_json=excluded.compliance_json, min_matches=excluded.min_matches,
                    updated_at=excluded.updated_at, updated_by=excluded.updated_by""",
-                (rule["id"], rule["name"], int(rule.get("enabled", True)), rule["rule_type"], rule["severity"],
+                (rule["id"], rule["name"], bool(rule.get("enabled", True)), rule["rule_type"], rule["severity"],
                  rule["action"], json.dumps(rule["channels"]), json.dumps(rule["spec"]),
                  json.dumps(rule.get("scope") or {}), json.dumps(rule.get("compliance") or []),
                  int(rule.get("min_matches", 1)), utcnow(), actor))
