@@ -5,11 +5,12 @@ name: ci
 
 on:
   push:
+    branches: [main]
   pull_request:
 
-# One run per branch (push + pull_request synchronize share the same group).
+# One CI run per PR head branch (rapid pushes cancel the previous run).
 concurrency:
-  group: ci-${{ github.head_ref || github.ref_name }}
+  group: ci-${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 permissions:
