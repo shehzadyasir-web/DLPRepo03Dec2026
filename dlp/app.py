@@ -319,10 +319,16 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     def body() -> dict:
         return request.get_json(silent=True) or {}
 
+    web = _WEB_LEGACY if cfg.legacy_console else (
+        _WEB_REACT if (_WEB_REACT / "index.html").is_file() else _WEB_LEGACY)
+    react = web == _WEB_REACT
+    app.config["WEB_ROOT"] = web
+    app.config["REACT_CONSOLE"] = react
+
     # ------------------------------------------------------------------ dashboard
     @app.get("/")
     def index():
-        return send_from_directory(WEB, "index.html")
+        return send_from_directory(web, "index.html")
 
     @app.get("/favicon.ico")
     def favicon():
@@ -330,18 +336,18 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
 
     @app.get("/static/<path:name>")
     def static_files(name):
-        root = WEB
-        if REACT_CONSOLE and name.startswith("assets/") and not (WEB / name).is_file():
+        root = web
+        if react and name.startswith("assets/") and not (web / name).is_file():
             root = _WEB_LEGACY
         return send_from_directory(root, name)
 
-    if REACT_CONSOLE:
+    if react:
         @app.get("/<path:spa_path>")
         def spa_shell(spa_path: str):
             if spa_path.startswith("api/") or spa_path == "favicon.ico":
                 from flask import abort
                 abort(404)
-            return send_from_directory(WEB, "index.html")
+            return send_from_directory(web, "index.html")
 
     # ------------------------------------------------------------------ identity
     @app.post("/api/auth/recovery-codes")

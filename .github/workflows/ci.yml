@@ -28,6 +28,7 @@ jobs:
       DLP_TEST_PG_URL: postgresql://dlp:dlp-ci-pass@127.0.0.1:55432/dlp_test
       DLP_ENV: development
       DLP_DEV_MODE: "1"
+      DLP_LEGACY_CONSOLE: "1"
       PYTHONFAULTHANDLER: "1"
     steps:
       - uses: actions/checkout@v4
