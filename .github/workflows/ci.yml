@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read   # gitleaks-action on pull_request needs PR commit list
 
 jobs:
   server:
