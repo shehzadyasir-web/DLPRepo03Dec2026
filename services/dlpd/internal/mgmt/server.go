@@ -13,14 +13,17 @@ import (
 )
 
 type Server struct {
-	db      *sql.DB
-	dialect string
-	auth    *Auth
-	dev     bool
+	db       *sql.DB
+	dialect  string
+	auth     *Auth
+	accounts *Accounts
+	dev      bool
 }
 
 func NewServer(db *DB) *Server {
-	return &Server{db: db.DB, dialect: db.Dialect, auth: NewAuth(db.DB), dev: os.Getenv("DLP_DEV_MODE") == "1"}
+	s := &Server{db: db.DB, dialect: db.Dialect, auth: NewAuth(db.DB), dev: os.Getenv("DLP_DEV_MODE") == "1"}
+	s.accounts = NewAccounts(db.DB)
+	return s
 }
 
 func (s *Server) Register(mux *http.ServeMux) {
@@ -35,6 +38,9 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/policy/versions/{ver}", s.handlePolicyVersion)
 	mux.HandleFunc("GET /api/policy/custom-rules", s.handleCustomRules)
 	s.RegisterWrites(mux)
+	if s.accounts != nil {
+		s.accounts.Register(mux)
+	}
 }
 
 func (s *Server) handleCustomRules(w http.ResponseWriter, r *http.Request) {

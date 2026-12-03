@@ -80,7 +80,8 @@ func NewAuth(db *sql.DB) *Auth {
 	if v := os.Getenv("DLP_SESSION_IDLE_MINUTES"); v != "" {
 		fmt.Sscanf(v, "%d", &idle)
 	}
-	static := os.Getenv("DLP_ALLOW_STATIC_HUMAN_TOKENS") != "0"
+	dev := os.Getenv("DLP_DEV_MODE") == "1"
+	static := dev && os.Getenv("DLP_ALLOW_STATIC_HUMAN_TOKENS") == "1"
 	var su []staticUser
 	if path := os.Getenv("DLP_USERS_FILE"); path != "" {
 		if u, err := loadStaticUsers(path); err == nil {

@@ -98,7 +98,8 @@ class DlpService:
         if not row:
             raise RuntimeError("no active policy")
         raw = yaml.safe_load(row["yaml"])
-        custom_rules_mod.merge_into_raw(raw, [custom_rules_mod.row_to_api(r) for r in self.store.list_custom_rules()])
+        cat = self.store.list_custom_rules()
+        custom_rules_mod.merge_into_raw(raw, custom_rules_mod.rules_for_refs(raw, cat))
         pol = Policy.from_dict(raw, self.policy_dir)
         pol.version = row["version"]
         return pol
@@ -543,23 +544,60 @@ class DlpService:
         raw.setdefault("exceptions", []).append(copy.deepcopy(exc))
         return self.submit_draft(yaml.safe_dump(raw, sort_keys=False), actor, comment or f"exception {exc.get('id')}")
 
-    def merge_custom_rules_draft(self, actor: Principal, comment: str) -> int:
-        """Bake enabled custom rules into a new policy draft (test + two-person approve to activate)."""
-        require(actor, "policy.draft")
+    def _policy_raw_from_row(self, row: dict) -> dict:
+        raw = yaml.safe_load(row["yaml"])
+        cat = self.store.list_custom_rules()
+        custom_rules_mod.merge_into_raw(raw, custom_rules_mod.rules_for_refs(raw, cat))
+        return raw
+
+    def policy_custom_rule_state(self) -> dict:
         active = self.store.active_policy()
         if not active:
-            raise LifecycleError("no active policy")
+            return {"attached": [], "catalog": [], "refs": []}
         raw = yaml.safe_load(active["yaml"])
-        custom_rules_mod.merge_into_raw(raw, [custom_rules_mod.row_to_api(r) for r in self.store.list_custom_rules()])
-        return self.submit_draft(yaml.safe_dump(raw, sort_keys=False), actor, comment)
+        refs = list(raw.get("custom_rule_refs") or [])
+        catalog = [custom_rules_mod.row_to_api(r) for r in self.store.list_custom_rules()]
+        attached = [x for x in catalog if x["id"] in refs]
+        return {"attached": attached, "catalog": catalog, "refs": refs, "policy_version": active["version"]}
 
-    def save_custom_rule(self, body: dict, actor: Principal, comment: str = "") -> dict:
+    def save_custom_rule_catalog(self, body: dict, actor: Principal) -> dict:
         require(actor, "policy.draft")
         norm = custom_rules_mod.normalize_rule(body)
         existed = self.store.get_custom_rule(norm["id"])
         self.store.upsert_custom_rule(norm, actor.username)
         self.store.audit(actor.username, "custom_rule.save", norm["id"], enabled=norm["enabled"],
                          rule_type=norm["rule_type"])
-        draft = self.merge_custom_rules_draft(actor, comment or f"custom rule {norm['id']}")
-        self.store.audit(actor.username, "custom_rule.draft", norm["id"], draft_version=draft)
-        return {"rule": norm, "draft_version": draft, "created": existed is None}
+        return {"rule": norm, "created": existed is None}
+
+    def attach_custom_rule(self, rule_id: str, actor: Principal, comment: str = "") -> int:
+        require(actor, "policy.draft")
+        rid = rule_id.strip().upper()
+        row = self.store.get_custom_rule(rid)
+        if not row:
+            raise LifecycleError(f"no custom rule {rid}")
+        active = self.store.active_policy()
+        if not active:
+            raise LifecycleError("no active policy")
+        raw = yaml.safe_load(active["yaml"])
+        refs = list(raw.get("custom_rule_refs") or [])
+        if rid not in refs:
+            refs.append(rid)
+        raw["custom_rule_refs"] = refs
+        custom_rules_mod.merge_into_raw(raw, [custom_rules_mod.row_to_api(row)])
+        Policy.from_dict(raw, self.policy_dir)
+        v = self.submit_draft(yaml.safe_dump(raw, sort_keys=False), actor, comment or f"attach custom rule {rid}")
+        self.store.audit(actor.username, "custom_rule.attach", rid, draft_version=v, from_policy=active["version"])
+        return v
+
+    def detach_custom_rule(self, rule_id: str, actor: Principal, comment: str = "") -> int:
+        require(actor, "policy.draft")
+        rid = rule_id.strip().upper()
+        active = self.store.active_policy()
+        if not active:
+            raise LifecycleError("no active policy")
+        raw = yaml.safe_load(active["yaml"])
+        raw["custom_rule_refs"] = [x for x in (raw.get("custom_rule_refs") or []) if str(x).upper() != rid]
+        custom_rules_mod.strip_rule(raw, rid)
+        v = self.submit_draft(yaml.safe_dump(raw, sort_keys=False), actor, comment or f"detach custom rule {rid}")
+        self.store.audit(actor.username, "custom_rule.detach", rid, draft_version=v, from_policy=active["version"])
+        return v

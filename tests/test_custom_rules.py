@@ -36,6 +36,7 @@ def test_merge_into_policy_yaml():
         "identifiers": {"pci_card": {"detector": "credit_card"}},
         "rules": [],
     }
+    raw["custom_rule_refs"] = ["CUST-ABC"]
     custom_rules.merge_into_raw(raw, [{
         "id": "CUST-ABC",
         "name": "Falcon",

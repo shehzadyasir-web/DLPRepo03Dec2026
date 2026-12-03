@@ -171,6 +171,29 @@ def test_rule(rule: dict, text: str) -> dict:
             "identifier": ident_id}
 
 
+def strip_rule(raw: dict, rule_id: str) -> None:
+    """Remove a custom rule and its identifier from a policy YAML dict."""
+    rid = rule_id.strip().upper()
+    ident_id = f"cust_{rid.lower().replace('-', '_')}"
+    raw["rules"] = [r for r in (raw.get("rules") or []) if isinstance(r, dict) and r.get("id") != rid]
+    idents = raw.get("identifiers") or {}
+    idents.pop(ident_id, None)
+    idents.pop(f"{ident_id}_inner", None)
+    raw["identifiers"] = idents
+
+
+def rules_for_refs(raw: dict, catalog_rows: list[dict]) -> list[dict]:
+    refs = {str(x).upper() for x in (raw.get("custom_rule_refs") or [])}
+    if not refs:
+        return []
+    by_id = {r["id"]: row_to_api(r) if "spec_json" in r else r for r in catalog_rows}
+    out = []
+    for rid in sorted(refs):
+        if rid in by_id:
+            out.append(by_id[rid])
+    return out
+
+
 def merge_into_raw(raw: dict, rules: list[dict]) -> None:
     """Inject custom rules into a policy YAML dict (identifiers + rules sections)."""
     raw.setdefault("identifiers", {})
@@ -201,7 +224,8 @@ def merge_into_raw(raw: dict, rules: list[dict]) -> None:
             when["identifiers"] = [inner_id]
             when["min_matches"] = norm["min_matches"]
         if norm["id"] in existing_ids:
-            continue
+            strip_rule(raw, norm["id"])
+            existing_ids.discard(norm["id"])
         rule = {
             "id": norm["id"],
             "name": norm["name"],

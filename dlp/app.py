@@ -16,6 +16,7 @@ from functools import wraps
 from pathlib import Path
 from urllib.parse import urlparse
 
+import yaml
 from flask import Flask, Response, g, jsonify, request, send_from_directory, stream_with_context
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -76,6 +77,10 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         cfg.users_file = Path(users_file)
     if dev_mode is not None:
         cfg.dev_mode = dev_mode
+    if cfg.dev_mode:
+        cfg.allow_static_human_tokens = os.environ.get("DLP_ALLOW_STATIC_HUMAN_TOKENS", "1") == "1"
+    else:
+        cfg.allow_static_human_tokens = False
     cfg.validate()
     device_tls = os.environ.get("DLP_DEVICE_MTLS", "off")
     if device_tls not in ("off", "pilot", "required"):
@@ -705,10 +710,13 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         pol, stale = svc.policy_service.current()
         if pol is None:
             return jsonify(error="no policy available", stale=True), 503
-        return jsonify(version=pol.version, name=pol.name, stale=stale,
+        raw = yaml.safe_load((store.active_policy() or {}).get("yaml") or "{}")
+        refs = list(raw.get("custom_rule_refs") or [])
+        return jsonify(version=pol.version, name=pol.name, stale=stale, custom_rule_refs=refs,
                        channels={c.value: vars(s) for c, s in pol.channels.items()},
                        rules=[{"id": r.id, "name": r.name, "severity": r.severity.value, "action": r.action.value,
-                               "channels": [c.value for c in r.channels], "enabled": r.enabled}
+                               "channels": [c.value for c in r.channels], "enabled": r.enabled,
+                               "custom": r.id.startswith("CUST-")}
                               for r in pol.rules],
                        exceptions=[{"id": e.id, "rule": e.rule, "owner": e.owner, "justification": e.justification,
                                     "ticket": e.ticket, "starts": e.starts.isoformat(),
@@ -796,13 +804,19 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         from . import custom_rules as cr
         return jsonify(items=[cr.row_to_api(r) for r in store.list_custom_rules()])
 
+    @app.get("/api/policy/active/custom-rules")
+    @auth("policy.read")
+    def policy_custom_rules_state():
+        return jsonify(svc.policy_custom_rule_state())
+
     @app.post("/api/policy/custom-rules")
     @auth("policy.draft")
     def custom_rules_create():
-        from . import custom_rules as cr
         b = body()
         b.setdefault("enabled", True)
-        out = svc.save_custom_rule(b, g.principal, b.get("comment", ""))
+        out = svc.save_custom_rule_catalog(b, g.principal)
+        if b.get("attach"):
+            out["draft_version"] = svc.attach_custom_rule(out["rule"]["id"], g.principal, b.get("comment", ""))
         return jsonify(out), 201
 
     @app.put("/api/policy/custom-rules/<rid>")
@@ -810,7 +824,7 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     def custom_rules_update(rid):
         b = body()
         b["id"] = rid
-        return jsonify(svc.save_custom_rule(b, g.principal, b.get("comment", "")))
+        return jsonify(svc.save_custom_rule_catalog(b, g.principal))
 
     @app.delete("/api/policy/custom-rules/<rid>")
     @auth("policy.draft", step_up=True)
@@ -818,8 +832,21 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         if not store.delete_custom_rule(rid):
             return jsonify(error="not found"), 404
         store.audit(g.principal.username, "custom_rule.delete", rid)
-        draft = svc.merge_custom_rules_draft(g.principal, f"remove custom rule {rid}")
-        return jsonify(deleted=rid, draft_version=draft)
+        return jsonify(deleted=rid)
+
+    @app.post("/api/policy/active/custom-rules/attach")
+    @auth("policy.draft")
+    def custom_rules_attach():
+        b = body()
+        rid = str(b.get("rule_id") or b.get("id") or "")
+        return jsonify(draft_version=svc.attach_custom_rule(rid, g.principal, b.get("comment", "")))
+
+    @app.post("/api/policy/active/custom-rules/detach")
+    @auth("policy.draft")
+    def custom_rules_detach():
+        b = body()
+        rid = str(b.get("rule_id") or b.get("id") or "")
+        return jsonify(draft_version=svc.detach_custom_rule(rid, g.principal, b.get("comment", "")))
 
     @app.post("/api/policy/custom-rules/test")
     @auth("policy.draft")

@@ -8,7 +8,8 @@ type ActivePolicy = {
   name: string;
   stale?: boolean;
   channels: Record<string, { mode: string; failure_mode: string }>;
-  rules: { id: string; name: string; severity: string; action: string; channels: string[]; enabled?: boolean }[];
+  rules: { id: string; name: string; severity: string; action: string; channels: string[]; enabled?: boolean; custom?: boolean }[];
+  custom_rule_refs?: string[];
   exceptions: { id: string; rule: string; owner: string; ticket?: string; expires: string; starts: string; justification?: string }[];
 };
 
@@ -31,7 +32,8 @@ const RULE_TYPES = ["regex", "keywords", "file_type", "data_id"];
 export default function PolicyPage({ me }: { me: Me }) {
   const [active, setActive] = useState<ActivePolicy | null>(null);
   const [versions, setVersions] = useState<VersionRow[]>([]);
-  const [custom, setCustom] = useState<CustomRule[]>([]);
+  const [catalog, setCatalog] = useState<CustomRule[]>([]);
+  const [attachId, setAttachId] = useState("");
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
 
@@ -43,8 +45,8 @@ export default function PolicyPage({ me }: { me: Me }) {
       if (can(me, "policy.read")) {
         const v = await api<{ versions: VersionRow[] }>("/api/policy/versions");
         setVersions(v.versions);
-        const cr = await api<{ items: CustomRule[] }>("/api/policy/custom-rules").catch(() => ({ items: [] }));
-        setCustom(cr.items);
+        const cr = await api<{ catalog: CustomRule[] }>("/api/policy/active/custom-rules").catch(() => ({ catalog: [] }));
+        setCatalog(cr.catalog || []);
       }
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Failed to load policy");
@@ -89,7 +91,13 @@ export default function PolicyPage({ me }: { me: Me }) {
             </table>
           </div>
           <div className="card" style={{ marginBottom: "1rem", overflowX: "auto" }}>
-            <h3>Rules ({active.rules.length})</h3>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>
+              <h3 style={{ margin: 0 }}>Rules ({active.rules.length})</h3>
+              {can(me, "policy.draft") && (
+                <AttachExisting catalog={catalog} refs={active.custom_rule_refs || []} attachId={attachId} setAttachId={setAttachId}
+                  onDone={(t) => { setMsg(t); reload(); }} />
+              )}
+            </div>
             <table className="grid">
               <thead>
                 <tr>
@@ -98,43 +106,40 @@ export default function PolicyPage({ me }: { me: Me }) {
                   <th>Severity</th>
                   <th>Action</th>
                   <th>Channels</th>
+                  {can(me, "policy.draft") ? <th></th> : null}
                 </tr>
               </thead>
               <tbody>
                 {active.rules.map((r) => (
                   <tr key={r.id}>
-                    <td><code>{r.id}</code></td>
+                    <td><code>{r.id}</code>{r.custom || r.id.startsWith("CUST-") ? <span className="badge medium" style={{ marginLeft: 4 }}>custom</span> : null}</td>
                     <td>{r.name}</td>
                     <td><span className={`badge ${r.severity}`}>{r.severity}</span></td>
                     <td>{r.action}</td>
                     <td className="muted">{r.channels.join(", ")}</td>
+                    {can(me, "policy.draft") && (r.custom || r.id.startsWith("CUST-")) ? (
+                      <td>
+                        <button type="button" className="secondary" onClick={async () => {
+                          try {
+                            const res = await api<{ draft_version: number }>("/api/policy/active/custom-rules/detach", {
+                              method: "POST",
+                              body: JSON.stringify({ rule_id: r.id, comment: `detach ${r.id}` }),
+                            });
+                            setMsg(`Detached ${r.id}; draft v${res.draft_version} — test and approve.`);
+                            reload();
+                          } catch (e) {
+                            setErr(e instanceof Error ? e.message : "Detach failed");
+                          }
+                        }}>Remove from policy</button>
+                      </td>
+                    ) : can(me, "policy.draft") ? <td /> : null}
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          {can(me, "policy.read") && custom.length > 0 && (
-            <div className="card" style={{ marginBottom: "1rem", overflowX: "auto" }}>
-              <h3>Custom rules (pending draft merge)</h3>
-              <table className="grid">
-                <thead>
-                  <tr><th>ID</th><th>Type</th><th>Severity</th><th>Enabled</th></tr>
-                </thead>
-                <tbody>
-                  {custom.map((r) => (
-                    <tr key={r.id}>
-                      <td><code>{r.id}</code></td>
-                      <td>{r.rule_type}</td>
-                      <td>{r.severity}</td>
-                      <td>{r.enabled ? "yes" : "no"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
           {can(me, "policy.draft") && (
-            <CustomRuleEditor onSaved={(t) => { setMsg(t); reload(); }} existing={custom} />
+            <CustomRuleEditor onSaved={(t) => { setMsg(t); reload(); }} existing={catalog} />
           )}
           {can(me, "policy.read") && (
             <div className="card">
@@ -166,6 +171,32 @@ export default function PolicyPage({ me }: { me: Me }) {
           {can(me, "policy.draft") && <SampleTester onDone={(t) => setMsg(t)} />}
         </>
       )}
+    </div>
+  );
+}
+
+function AttachExisting({ catalog, refs, attachId, setAttachId, onDone }: {
+  catalog: CustomRule[];
+  refs: string[];
+  attachId: string;
+  setAttachId: (s: string) => void;
+  onDone: (t: string) => void;
+}) {
+  const available = catalog.filter((r) => !refs.includes(r.id));
+  if (!available.length) return null;
+  return (
+    <div style={{ display: "flex", gap: "0.35rem", alignItems: "center" }}>
+      <select value={attachId} onChange={(e) => setAttachId(e.target.value)}>
+        <option value="">Attach existing rule…</option>
+        {available.map((r) => <option key={r.id} value={r.id}>{r.id} — {r.name}</option>)}
+      </select>
+      <button type="button" className="secondary" disabled={!attachId} onClick={async () => {
+        const res = await api<{ draft_version: number }>("/api/policy/active/custom-rules/attach", {
+          method: "POST",
+          body: JSON.stringify({ rule_id: attachId, comment: `attach ${attachId}` }),
+        });
+        onDone(`Attached ${attachId}; draft v${res.draft_version} — test and approve.`);
+      }}>Attach</button>
     </div>
   );
 }
@@ -220,7 +251,7 @@ function CustomRuleEditor({ onSaved, existing }: { onSaved: (t: string) => void;
     try {
       const r = await api<{ draft_version: number }>("/api/policy/custom-rules", {
         method: "POST",
-        body: JSON.stringify({ ...ruleBody(), comment: `custom rule ${id}` }),
+        body: JSON.stringify({ ...ruleBody(), attach: true, comment: `custom rule ${id}` }),
       });
       onSaved(`Saved ${id}; policy draft v${r.draft_version} — test and get approver sign-off.`);
     } catch (ex) {
@@ -241,8 +272,8 @@ function CustomRuleEditor({ onSaved, existing }: { onSaved: (t: string) => void;
 
   return (
     <form className="card" style={{ marginBottom: "1rem" }} onSubmit={save}>
-      <h3>Custom rule</h3>
-      <p className="muted">Saves to the catalog and opens a policy draft (test → approve to enforce on agents).</p>
+      <h3>Add custom rule</h3>
+      <p className="muted">Saves to the rule catalog and attaches to the active policy via a new draft (test → approve → signed bundle).</p>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: "0.5rem" }}>
         <input required value={id} onChange={(e) => setId(e.target.value)} placeholder="CUST-001" />
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Display name" />
@@ -269,7 +300,7 @@ function CustomRuleEditor({ onSaved, existing }: { onSaved: (t: string) => void;
       <textarea value={testText} onChange={(e) => setTestText(e.target.value)} rows={3} placeholder="Sample text to test" style={{ width: "100%", marginTop: "0.5rem" }} />
       <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.5rem", flexWrap: "wrap" }}>
         <button type="button" className="secondary" onClick={testLive}>Test sample</button>
-        <button type="submit">Save &amp; create draft</button>
+        <button type="submit">Save, attach &amp; create draft</button>
         {existing.slice(0, 5).map((r) => (
           <button key={r.id} type="button" className="secondary" onClick={() => cloneRule(r)}>Clone {r.id}</button>
         ))}
