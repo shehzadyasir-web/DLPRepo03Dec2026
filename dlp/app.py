@@ -829,10 +829,17 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     @app.delete("/api/policy/custom-rules/<rid>")
     @auth("policy.draft", step_up=True)
     def custom_rules_delete(rid):
-        if not store.delete_custom_rule(rid):
-            return jsonify(error="not found"), 404
-        store.audit(g.principal.username, "custom_rule.delete", rid)
-        return jsonify(deleted=rid)
+        detach = request.args.get("detach_policies") == "1"
+        try:
+            return jsonify(svc.delete_custom_rule_catalog(rid, g.principal, detach_policies=detach))
+        except LifecycleError as e:
+            msg = str(e)
+            if "referenced by policies" in msg:
+                refs = store.custom_rule_policy_references(rid)
+                return jsonify(error=msg, policies=refs), 409
+            if "no custom rule" in msg:
+                return jsonify(error="not found"), 404
+            raise
 
     @app.post("/api/policy/active/custom-rules/attach")
     @auth("policy.draft")

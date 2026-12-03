@@ -589,6 +589,41 @@ class DlpService:
         self.store.audit(actor.username, "custom_rule.attach", rid, draft_version=v, from_policy=active["version"])
         return v
 
+    def strip_custom_rule_from_draft(self, version: int, rule_id: str, actor: Principal) -> None:
+        require(actor, "policy.draft")
+        rid = rule_id.strip().upper()
+        row = self.store.policy_version(version)
+        if not row or row["status"] != "draft":
+            raise LifecycleError(f"v{version} is not a draft")
+        raw = yaml.safe_load(row["yaml"])
+        raw["custom_rule_refs"] = [x for x in (raw.get("custom_rule_refs") or []) if str(x).upper() != rid]
+        custom_rules_mod.strip_rule(raw, rid)
+        Policy.from_dict(raw, self.policy_dir)
+        self.store.update_draft_yaml(version, yaml.safe_dump(raw, sort_keys=False))
+        self.store.audit(actor.username, "custom_rule.detach_draft", rid, draft_version=version)
+
+    def delete_custom_rule_catalog(self, rid: str, actor: Principal, detach_policies: bool = False) -> dict:
+        require(actor, "policy.draft")
+        rid = rid.strip().upper()
+        if not self.store.get_custom_rule(rid):
+            raise LifecycleError(f"no custom rule {rid}")
+        refs = self.store.custom_rule_policy_references(rid)
+        drafts = []
+        if refs:
+            if not detach_policies:
+                raise LifecycleError(
+                    f"custom rule {rid} is referenced by policies: "
+                    + ", ".join(f"v{r['version']} ({r['status']})" for r in refs))
+            for ref in refs:
+                if ref["status"] == "active":
+                    drafts.append(self.detach_custom_rule(rid, actor, f"auto-detach before delete {rid}"))
+                else:
+                    self.strip_custom_rule_from_draft(ref["version"], rid, actor)
+        if not self.store.delete_custom_rule(rid):
+            raise LifecycleError(f"no custom rule {rid}")
+        self.store.audit(actor.username, "custom_rule.delete", rid, detached=len(drafts), draft_versions=drafts)
+        return {"deleted": rid, "draft_versions": drafts}
+
     def detach_custom_rule(self, rule_id: str, actor: Principal, comment: str = "") -> int:
         require(actor, "policy.draft")
         rid = rule_id.strip().upper()

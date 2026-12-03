@@ -905,6 +905,29 @@ class Store:
             self.db.execute("DELETE FROM custom_rules WHERE id = ?", (rid,))
         return True
 
+    def custom_rule_policy_references(self, rid: str) -> list[dict]:
+        """Policy versions (active or draft) that attach this custom rule via refs or baked rules."""
+        rid = (rid or "").strip().upper()
+        import yaml as _yaml
+        out = []
+        for row in self.db.execute("SELECT version, status, yaml FROM policy_versions WHERE status IN ('active','draft')"):
+            try:
+                raw = _yaml.safe_load(row["yaml"]) or {}
+            except Exception:  # noqa: BLE001
+                continue
+            refs = {str(x).strip().upper() for x in (raw.get("custom_rule_refs") or [])}
+            rule_ids = {str(r.get("id", "")).strip().upper() for r in (raw.get("rules") or [])
+                        if isinstance(r, dict) and r.get("id")}
+            if rid in refs or rid in rule_ids:
+                out.append({"version": row["version"], "status": row["status"]})
+        return out
+
+    def update_draft_yaml(self, version: int, yaml_text: str) -> None:
+        row = self.policy_version(version)
+        if not row or row["status"] != "draft":
+            raise ValueError(f"v{version} is not a draft")
+        self.db.execute("UPDATE policy_versions SET yaml = ? WHERE version = ?", (yaml_text, int(version)))
+
     def latest_event_by_channel(self) -> dict[str, str]:
         rows = self.db.execute("SELECT channel, MAX(event_ts) AS ts FROM incidents GROUP BY channel")
         return {r["channel"]: r["ts"] for r in rows if r.get("ts")}

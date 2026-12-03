@@ -62,8 +62,9 @@ func (a *Accounts) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	ip := r.RemoteAddr
-	u, err := a.loadUser(strings.ToLower(strings.TrimSpace(body.Username)))
-	if err != nil || !verifyScryptPassword(body.Password, u.passwordHash) {
+	username := strings.ToLower(strings.TrimSpace(body.Username))
+	u, loadErr := a.loadUser(username)
+	if loadErr != nil || u == nil || !verifyScryptPassword(body.Password, u.passwordHash) {
 		a.recordFailure(u, "bad_password", ip)
 		http.Error(w, `{"error":"invalid username, password or code"}`, http.StatusUnauthorized)
 		return
@@ -77,7 +78,29 @@ func (a *Accounts) handleLogin(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, map[string]any{"status": "password_change_required"})
 			return
 		}
-		// password change delegated to Flask for full policy until Go parity tests pass
+		if probs := passwordProblems(body.NewPassword, username); len(probs) > 0 {
+			http.Error(w, fmt.Sprintf(`{"error":"new password rejected: %s"}`, strings.Join(probs, "; ")), http.StatusBadRequest)
+			return
+		}
+		if passwordReuse(body.NewPassword, u.passwordHash, u.passwordHistory) {
+			http.Error(w, `{"error":"new password rejected: must not reuse recent passwords"}`, http.StatusBadRequest)
+			return
+		}
+		newHash, err := hashPassword(body.NewPassword)
+		if err != nil {
+			http.Error(w, `{"error":"password hash failed"}`, http.StatusInternalServerError)
+			return
+		}
+		hist := append([]string{u.passwordHash}, u.passwordHistory...)
+		if len(hist) > passwordHistoryN-1 {
+			hist = hist[:passwordHistoryN-1]
+		}
+		histJSON, _ := json.Marshal(hist)
+		now := time.Now().UTC().Format(time.RFC3339)
+		_, _ = a.db.ExecContext(r.Context(), `UPDATE console_users SET password_hash = ?, must_change_password = 0,
+			password_history = ?, updated_at = ? WHERE username = ?`, newHash, string(histJSON), now, u.username)
+		a.audit(u.username, "user.password_change", u.username, map[string]any{"forced": true})
+		u, _ = a.loadUser(u.username)
 	}
 	if !u.mfaEnrolled {
 		tok := a.newSession(u.username, "enroll", enrollMinutes, ip, nil)
@@ -169,31 +192,35 @@ func (a *Accounts) handleVerify(w http.ResponseWriter, r *http.Request) {
 }
 
 type consoleUser struct {
-	username     string
-	passwordHash string
-	disabled     bool
-	mustChange   bool
-	mfaEnrolled  bool
-	totpSecret   string
-	totpPending  string
-	totpLastStep sql.NullInt64
-	recoveryJSON string
-	failed       int
-	lockedUntil  sql.NullString
+	username        string
+	passwordHash    string
+	passwordHistory []string
+	disabled        bool
+	mustChange      bool
+	mfaEnrolled     bool
+	totpSecret      string
+	totpPending     string
+	totpLastStep    sql.NullInt64
+	recoveryJSON    string
+	failed          int
+	lockedUntil     sql.NullString
 }
 
 func (a *Accounts) loadUser(username string) (*consoleUser, error) {
 	row := a.db.QueryRowContext(context.Background(), `SELECT username, password_hash, disabled, must_change_password,
-		mfa_enrolled_at, totp_secret_enc, totp_pending_enc, totp_last_step, recovery_hashes, failed_attempts, locked_until
+		mfa_enrolled_at, totp_secret_enc, totp_pending_enc, totp_last_step, recovery_hashes, failed_attempts, locked_until,
+		COALESCE(password_history, '[]')
 		FROM console_users WHERE username = ?`, username)
 	var u consoleUser
 	var disabled, must int
 	var mfaAt sql.NullString
 	var totpSec, totpPend sql.NullString
+	var histJSON string
 	if err := row.Scan(&u.username, &u.passwordHash, &disabled, &must, &mfaAt, &totpSec, &totpPend, &u.totpLastStep,
-		&u.recoveryJSON, &u.failed, &u.lockedUntil); err != nil {
+		&u.recoveryJSON, &u.failed, &u.lockedUntil, &histJSON); err != nil {
 		return nil, err
 	}
+	_ = json.Unmarshal([]byte(histJSON), &u.passwordHistory)
 	u.disabled = disabled != 0
 	u.mustChange = must != 0
 	u.mfaEnrolled = mfaAt.Valid && mfaAt.String != ""
