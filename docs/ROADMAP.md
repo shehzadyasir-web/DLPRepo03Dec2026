@@ -10,17 +10,16 @@
 | Phase | Theme | Delivery |
 |-------|--------|----------|
 | **0** (in flight) | Console restyle, dlpd migration, Overview risk/compliance | PR [#9](https://github.com/shehzadyasir-web/DLPRepo03Dec2026/pull/9), [#10](https://github.com/shehzadyasir-web/DLPRepo03Dec2026/pull/10) |
-| **1** (this doc) | Parity with mid-market DLP table stakes | Stacked PRs after #10 (see below) |
+| **1** (this doc) | Parity with mid-market DLP table stakes | [#12](https://github.com/shehzadyasir-web/DLPRepo03Dec2026/pull/12) → [#14](https://github.com/shehzadyasir-web/DLPRepo03Dec2026/pull/14) → [#13](https://github.com/shehzadyasir-web/DLPRepo03Dec2026/pull/13) (stacked; see below) |
 | **2** | Advanced data discovery & CASB | Deferred |
 
 ## Phase 1 themes → PR stack (after #10)
 
 | # | Theme | Target PR branch | Scope of first increment |
 |---|--------|------------------|---------------------------|
-| 1 | Roadmap & channel action matrix | `cursor/smartdlp-roadmap-phase1-709a` | This file + cross-links |
-| 2 | Crypto wallet detector | `cursor/phase1-crypto-wallet-709a` | BTC / ETH (EIP-55) / TRON, Python+Go parity |
-| 3 | Contextual policy scope | `cursor/phase1-policy-scope-phase1-709a` | time window, direction, encryption, device type, protocol |
-| 4 | SIEM LEEF + audit export | `cursor/phase1-siem-leef-709a` | LEEF formatter; syslog CEF/TLS already in `dlp/notify.py` |
+| 1 | Roadmap & channel action matrix | `cursor/smartdlp-roadmap-phase1-709a` | **PR [#12](https://github.com/shehzadyasir-web/DLPRepo03Dec2026/pull/12)** — this file + `PHASE1-ENFORCEMENT.md` |
+| 2 | Crypto wallet detector | `cursor/phase1-crypto-wallet-709a` | **PR [#14](https://github.com/shehzadyasir-web/DLPRepo03Dec2026/pull/14)** — BTC / ETH (EIP-55) / TRON, Python+Go parity |
+| 3–4 | Policy scope + SIEM LEEF | `cursor/phase1-policy-siem-leef-709a` | **PR [#13](https://github.com/shehzadyasir-web/DLPRepo03Dec2026/pull/13)** — scope fields + LEEF (`DLP_SIEM_FORMAT=leef`) |
 | 5 | GenAI / shadow AI | `cursor/phase1-genai-sanctioned-709a` | `sanctioned_ai_domains` vs shadow list; extension + bundle |
 | 6 | UAM event taxonomy | `cursor/phase1-uam-events-709a` | clipboard/web/file lifecycle event types + console labels |
 | 7 | Automated response hooks | `cursor/phase1-auto-response-709a` | notify ticket webhook stub, isolate hook env, justification path |
