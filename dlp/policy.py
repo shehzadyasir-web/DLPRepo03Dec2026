@@ -64,6 +64,7 @@ class Scope:
     protocols: list[str] = field(default_factory=list)              # smb, https, smtp, mtp, ...
     encryption_states: list[str] = field(default_factory=list)      # encrypted, unencrypted, unknown
     time_windows: list[dict] = field(default_factory=list)          # [{days, start, end, tz?}, ...]
+    shadow_ai_only: bool = False                                      # match only shadow (unsanctioned) AI hosts
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "Scope":
@@ -106,6 +107,8 @@ class Scope:
         if self.exclude_destinations and dests and all(_glob_any(x, self.exclude_destinations) for x in dests):
             return False
         if self.classifications and not labels & {c.lower() for c in self.classifications}:
+            return False
+        if self.shadow_ai_only and "shadow_ai" not in labels:
             return False
         if self.outside_cde and ctx.in_cde(ev):
             return False
@@ -473,6 +476,37 @@ class Engine:
     def _labels(self, ev: DlpEvent) -> set[str]:
         return {l.lower() for p in ev.parts for l in p.labels}
 
+    def _enrich_ai_labels(self, ev: DlpEvent, labels: set[str]) -> set[str]:
+        if ev.channel != Channel.ENDPOINT:
+            return labels
+        browser = (self.policy.raw.get("endpoint") or {}).get("browser") or {}
+        ai_hosts = [str(d).lower().lstrip(".") for d in browser.get("ai_domains") or []]
+        sanctioned = [str(d).lower().lstrip(".") for d in browser.get("sanctioned_ai_domains") or []]
+        if not ai_hosts:
+            return labels
+        url = str(ev.attributes.get("url") or ev.destination or "").lower()
+        host = url.split("/")[2] if "://" in url else url.split("/")[0].split(":")[0]
+        host = host.lower().lstrip("www.")
+        if not host:
+            return labels
+
+        def host_matches(dom: str) -> bool:
+            d = dom.lower().lstrip("www.")
+            return host == d or host.endswith("." + d) or d in host
+
+        on_ai = ev.event_type in ("ai_prompt", "browser_paste", "browser_form", "browser_upload") or any(
+            host_matches(d) for d in ai_hosts)
+        if not on_ai:
+            return labels
+        if sanctioned and any(host_matches(d) for d in sanctioned):
+            return labels
+        labels = set(labels)
+        labels.add("shadow_ai")
+        for part in ev.parts:
+            if "shadow_ai" not in part.labels:
+                part.labels.append("shadow_ai")
+        return labels
+
     def evaluate(self, ev: DlpEvent, at: dt.datetime | None = None) -> Decision:
         # Exceptions are judged at the time of the transfer, so replayed / buffered
         # telemetry is evaluated against the exceptions that were valid when it happened.
@@ -482,7 +516,7 @@ class Engine:
             except ValueError:
                 at = _now()
         pol = self.policy
-        labels = self._labels(ev)
+        labels = self._enrich_ai_labels(ev, self._labels(ev))
         if ev.channel != Channel.ENDPOINT:
             dests = ev.destinations or ([ev.destination] if ev.destination else [])
             ev.attributes["external_destinations"] = [x for x in dests if x and not pol.org.is_internal(x)]

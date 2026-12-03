@@ -17,6 +17,8 @@ type Agent = {
   tamper_count?: number;
   channels?: Record<string, boolean>;
   user?: string;
+  device_group?: string | null;
+  update_ring?: string | null;
 };
 
 type AgentsResp = {
@@ -29,6 +31,7 @@ export default function AgentsPage() {
   const [selected, setSelected] = useState<Agent | null>(null);
   const [recent, setRecent] = useState<Incident[]>([]);
   const [err, setErr] = useState("");
+  const [groupFilter, setGroupFilter] = useState("");
 
   const reload = () => {
     api<AgentsResp>("/api/agents")
@@ -52,6 +55,25 @@ export default function AgentsPage() {
 
   const online = useMemo(() => data?.summary?.healthy ?? 0, [data]);
   const offline = useMemo(() => data?.summary?.stale ?? 0, [data]);
+  const groups = useMemo(() => {
+    const g = new Set<string>();
+    (data?.items ?? []).forEach((a) => { if (a.device_group) g.add(a.device_group); });
+    return [...g].sort();
+  }, [data]);
+  const rows = useMemo(
+    () => (data?.items ?? []).filter((a) => !groupFilter || a.device_group === groupFilter),
+    [data, groupFilter],
+  );
+
+  const setRing = async (aid: string, ring: string) => {
+    setErr("");
+    try {
+      await api("/api/agents/" + encodeURIComponent(aid) + "/ring", { method: "POST", body: JSON.stringify({ ring }) });
+      reload();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "ring update failed");
+    }
+  };
 
   return (
     <div className={selected ? "incident-split with-drawer" : ""}>
@@ -60,6 +82,15 @@ export default function AgentsPage() {
           <button type="button" className="secondary" onClick={reload}>Refresh</button>
         </PageHeader>
         {err && <p style={{ color: "var(--trend-down-fg)" }}>{err}</p>}
+        {groups.length > 0 && (
+          <label className="muted" style={{ display: "inline-flex", gap: 8, marginBottom: 12, alignItems: "center" }}>
+            Device group
+            <select value={groupFilter} onChange={(e) => setGroupFilter(e.target.value)}>
+              <option value="">All groups</option>
+              {groups.map((g) => <option key={g} value={g}>{g}</option>)}
+            </select>
+          </label>
+        )}
         {data?.summary && (
           <div className="kpi-row">
             <KpiTile label="Total" value={data.summary.total ?? data.items.length} />
@@ -73,6 +104,8 @@ export default function AgentsPage() {
             <thead>
               <tr>
                 <th>Hostname</th>
+                <th>Group</th>
+                <th>Ring</th>
                 <th>OS</th>
                 <th>Version</th>
                 <th>Last seen</th>
@@ -81,12 +114,14 @@ export default function AgentsPage() {
               </tr>
             </thead>
             <tbody>
-              {(data?.items ?? []).length === 0 ? (
-                <tr><td colSpan={6} className="empty-state">Install the MSI or Linux agent to enroll endpoints.</td></tr>
+              {rows.length === 0 ? (
+                <tr><td colSpan={8} className="empty-state">Install the MSI or Linux agent to enroll endpoints.</td></tr>
               ) : null}
-              {(data?.items ?? []).map((a) => (
+              {rows.map((a) => (
                 <tr key={a.agent_id} className={selected?.agent_id === a.agent_id ? "row-active" : ""} onClick={() => setSelected(a)}>
                   <td><strong>{a.host}</strong></td>
+                  <td className="muted">{a.device_group || "—"}</td>
+                  <td className="muted">{a.update_ring || "broad"}</td>
                   <td>{a.os || "—"}</td>
                   <td>{a.version || "—"}</td>
                   <td className="muted" title={fmtTs(a.last_seen)}>{relativeTime(a.last_seen)}</td>
@@ -110,6 +145,17 @@ export default function AgentsPage() {
           </div>
           <dl className="detail-list">
             <dt>Agent ID</dt><dd><code>{selected.agent_id}</code></dd>
+            <dt>Device group</dt><dd>{selected.device_group || "—"}</dd>
+            <dt>Update ring</dt>
+            <dd>
+              {selected.update_ring || "broad"}
+              <span style={{ marginLeft: 8 }}>
+                {["pilot", "broad"].map((ring) => (
+                  <button key={ring} type="button" className="secondary" style={{ marginRight: 6 }}
+                    onClick={() => setRing(selected.agent_id, ring)}>{ring}</button>
+                ))}
+              </span>
+            </dd>
             <dt>OS</dt><dd>{selected.os || "—"}</dd>
             <dt>Version</dt><dd>{selected.version || "—"}</dd>
             <dt>Last check-in</dt><dd>{relativeTime(selected.last_seen)}</dd>

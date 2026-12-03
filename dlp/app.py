@@ -36,7 +36,7 @@ from .rbac import Directory, Principal
 from .reports import ReportError, ReportParams, Reports
 from .service import DlpService, Forbidden, LifecycleError
 from .overview_insights import OverviewContext, OverviewInsights
-from .store import AUDIT_ORIGIN, STATUSES, Store, load_key
+from .store import AUDIT_ORIGIN, STATUSES, Store, load_key, utcnow
 
 ROOT = Path(__file__).resolve().parents[1]
 _WEB_LEGACY = Path(__file__).resolve().parent / "web"
@@ -1118,6 +1118,23 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     def verify():
         ok, bad, n = store.verify_audit_chain()
         return jsonify(ok=ok, first_bad_seq=bad, checked=n)
+
+    @app.get("/api/audit/export.json")
+    @auth("audit.read")
+    def audit_export():
+        """Tamper-evident audit export for SIEM / compliance packs (metadata only)."""
+        from . import uam as uam_mod
+        limit = min(int(request.args.get("limit", 500)), 5000)
+        entries = store.audit_entries(limit, None, request.args.get("action") or None)
+        store.audit(g.principal.username, "audit.export", "/api/audit/export.json", limit=limit)
+        return jsonify({"generated_at": utcnow(), "count": len(entries), "entries": entries,
+                        "uam_event_labels": uam_mod.UAM_EVENT_LABELS})
+
+    @app.get("/api/meta/uam-events")
+    @auth("incident.read")
+    def uam_events():
+        from . import uam as uam_mod
+        return jsonify(labels=uam_mod.UAM_EVENT_LABELS)
 
     # ------------------------------------------------------------------ admin / simulation controls
     @app.post("/api/admin/connectors/<channel>")

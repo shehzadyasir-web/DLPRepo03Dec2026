@@ -32,6 +32,7 @@ export type Incident = {
   id: string;
   severity: string;
   channel: string;
+  event_type?: string;
   status: string;
   outcome: string;
   user?: string;

@@ -2,6 +2,7 @@ import { FormEvent, ReactNode, useCallback, useEffect, useMemo, useState } from 
 import { useSearchParams } from "react-router-dom";
 import { Incident, api } from "../api";
 import { fmtTs, relativeTime } from "../lib/format";
+import { uamLabel } from "../lib/uam";
 import PageHeader from "../components/PageHeader";
 import { redactSnippet } from "../lib/redact";
 import { buildLineage } from "../lib/lineage";
@@ -135,6 +136,7 @@ export default function IncidentsPage() {
                 <th>Location</th>
                 <th>When</th>
                 <th>Channel</th>
+                <th>Activity</th>
                 <th>Severity</th>
                 <th>Status</th>
               </tr>
@@ -146,6 +148,7 @@ export default function IncidentsPage() {
                   <td className="muted">{i.destination || "—"}</td>
                   <td className="muted">{relativeTime(i.created_at)}</td>
                   <td>{i.channel}</td>
+                  <td className="muted" title={i.event_type}>{uamLabel(i.event_type)}</td>
                   <td><span className={`pill ${i.severity}`}>{i.severity}</span></td>
                   <td><span className="pill status-active">{i.status}</span></td>
                 </tr>

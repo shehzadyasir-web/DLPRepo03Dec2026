@@ -19,6 +19,8 @@ Everything is optional and configured by environment variables; with none set, n
 | DLP_SMTP_FROM             | sender address                                                                   |
 | DLP_ALERT_EMAIL_TO        | comma-separated recipients                                                       |
 | DLP_CONSOLE_URL           | base URL put into alerts as a link to the incident                               |
+| DLP_TICKET_WEBHOOK_URL    | optional https URL for ITSM ticket stub (high+ incidents)                        |
+| DLP_ISOLATE_WEBHOOK_URL   | optional https URL stub when block/quarantine fires (critical)                     |
 
 Privacy: messages carry the incident's metadata and matched rule names only - never evidence, samples, file
 content or card numbers. Delivery runs on a background thread with a bounded queue and retries, so ingest never
@@ -223,7 +225,9 @@ class Notifier:
         self.mail_to = [x.strip() for x in (e.get("DLP_ALERT_EMAIL_TO") or "").split(",") if x.strip()]
         self.console_url = e.get("DLP_CONSOLE_URL") or None
         if self.siem_format not in ("cef", "leef", "json"):
-            raise ValueError("DLP_SIEM_FORMAT must be cef or json")
+            raise ValueError("DLP_SIEM_FORMAT must be cef, leef, or json")
+        self.ticket_webhook = e.get("DLP_TICKET_WEBHOOK_URL") or None
+        self.isolate_webhook = e.get("DLP_ISOLATE_WEBHOOK_URL") or None
         if self.webhook_format not in ("generic", "teams", "slack"):
             raise ValueError("DLP_WEBHOOK_FORMAT must be generic, teams or slack")
         if self.webhook and not (self.webhook.startswith("https://") or e.get("DLP_DEV_MODE") == "1"):
@@ -244,7 +248,8 @@ class Notifier:
 
     @property
     def enabled(self) -> bool:
-        return bool(self._siem or self.webhook or (self.smtp_host and self.mail_to))
+        return bool(self._siem or self.webhook or (self.smtp_host and self.mail_to)
+                    or self.ticket_webhook or self.isolate_webhook)
 
     def status(self) -> dict:
         from . import outbox
@@ -258,9 +263,12 @@ class Notifier:
 
     # -- producers (called on the request thread; never block, never raise)
     def incident(self, inc: dict) -> None:
-        if not self.enabled or not inc:
+        if not inc:
             return
         f = incident_fields(inc)
+        self._response_hooks(f, inc)
+        if not self.enabled:
+            return
         if self._siem:
             if self.siem_format == "cef":
                 line = cef_incident(f)
@@ -274,6 +282,19 @@ class Notifier:
                 self._put(("webhook", webhook_body(f, self.webhook_format, self.console_url)))
             if self.smtp_host and self.mail_to:
                 self._put(("email", f))
+
+    def _response_hooks(self, f: dict, inc: dict) -> None:
+        """Phase 1 automated-response stubs (ITSM ticket + endpoint isolate webhook)."""
+        if self.ticket_webhook and SEVERITY_RANK.get(f.get("severity"), 0) >= SEVERITY_RANK["high"]:
+            self._put(("ticket_webhook", {"incident_id": f.get("id"), "severity": f.get("severity"),
+                                          "user": f.get("user"), "host": f.get("host"),
+                                          "rules": f.get("rules"), "channel": f.get("channel"),
+                                          "action": f.get("applied_action"), "status": "open"}))
+        act = (f.get("applied_action") or "").lower()
+        if (self.isolate_webhook and f.get("severity") == "critical"
+                and act in ("block", "quarantine")):
+            self._put(("isolate_webhook", {"incident_id": f.get("id"), "host": f.get("host"),
+                                           "user": f.get("user"), "action": act, "status": "requested"}))
 
     def audit(self, entry: dict) -> None:
         if not (self._siem and self.siem_audit):
@@ -377,6 +398,10 @@ class Notifier:
             self._post(self.webhook, payload)
         elif kind == "email":
             self._send_mail(payload)
+        elif kind == "ticket_webhook" and self.ticket_webhook:
+            self._post(self.ticket_webhook, {"type": "dlp_ticket_stub", **payload})
+        elif kind == "isolate_webhook" and self.isolate_webhook:
+            self._post(self.isolate_webhook, {"type": "dlp_isolate_stub", **payload})
 
     def _send_mail(self, f: dict) -> None:
         m = EmailMessage()

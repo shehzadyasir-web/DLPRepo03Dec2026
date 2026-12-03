@@ -10,7 +10,7 @@
 | Phase | Theme | Delivery |
 |-------|--------|----------|
 | **0** (in flight) | Console restyle, dlpd migration, Overview risk/compliance | PR [#9](https://github.com/shehzadyasir-web/DLPRepo03Dec2026/pull/9), [#10](https://github.com/shehzadyasir-web/DLPRepo03Dec2026/pull/10) |
-| **1** (this doc) | Parity with mid-market DLP table stakes | [#12](https://github.com/shehzadyasir-web/DLPRepo03Dec2026/pull/12) → [#14](https://github.com/shehzadyasir-web/DLPRepo03Dec2026/pull/14) → [#13](https://github.com/shehzadyasir-web/DLPRepo03Dec2026/pull/13) (stacked; see below) |
+| **1** (this doc) | Parity with mid-market DLP table stakes | [#10](https://github.com/shehzadyasir-web/DLPRepo03Dec2026/pull/10) + parity branch → [#12](https://github.com/shehzadyasir-web/DLPRepo03Dec2026/pull/12) → [#14](https://github.com/shehzadyasir-web/DLPRepo03Dec2026/pull/14) → [#13](https://github.com/shehzadyasir-web/DLPRepo03Dec2026/pull/13) + integration branch `cursor/phase1-stack-709a` (items 5–9) |
 | **2** | Advanced data discovery & CASB | Deferred |
 
 ## Phase 1 themes → PR stack (after #10)
@@ -20,13 +20,14 @@
 | 1 | Roadmap & channel action matrix | `cursor/smartdlp-roadmap-phase1-709a` | **PR [#12](https://github.com/shehzadyasir-web/DLPRepo03Dec2026/pull/12)** — this file + `PHASE1-ENFORCEMENT.md` |
 | 2 | Crypto wallet detector | `cursor/phase1-crypto-wallet-709a` | **PR [#14](https://github.com/shehzadyasir-web/DLPRepo03Dec2026/pull/14)** — BTC / ETH (EIP-55) / TRON, Python+Go parity |
 | 3–4 | Policy scope + SIEM LEEF | `cursor/phase1-policy-siem-leef-709a` | **PR [#13](https://github.com/shehzadyasir-web/DLPRepo03Dec2026/pull/13)** — scope fields + LEEF (`DLP_SIEM_FORMAT=leef`) |
-| 5 | GenAI / shadow AI | `cursor/phase1-genai-sanctioned-709a` | `sanctioned_ai_domains` vs shadow list; extension + bundle |
-| 6 | UAM event taxonomy | `cursor/phase1-uam-events-709a` | clipboard/web/file lifecycle event types + console labels |
-| 7 | Automated response hooks | `cursor/phase1-auto-response-709a` | notify ticket webhook stub, isolate hook env, justification path |
-| 8 | Agent fleet management | `cursor/phase1-agent-fleet-ui-709a` | grouping, staged ring API/console (builds on existing agents) |
-| 9 | Linux agent CI parity | `cursor/phase1-linux-agent-ci-709a` | document + assert core channel sim tests in CI |
+| 5 | GenAI / shadow AI | `cursor/phase1-stack-709a` | `sanctioned_ai_domains`, `shadow_ai` label, rule **R-AI-SHADOW** |
+| 6 | UAM event taxonomy | `cursor/phase1-stack-709a` | `dlp/uam.py`, `/api/meta/uam-events`, Incidents **Activity** column |
+| 7 | Automated response hooks | `cursor/phase1-stack-709a` | `DLP_TICKET_WEBHOOK_URL`, `DLP_ISOLATE_WEBHOOK_URL` stubs in `dlp/notify.py` |
+| 8 | Agent fleet management | `cursor/phase1-stack-709a` | Agents console: device group filter, ring controls (`POST /api/agents/<id>/ring`) |
+| 9 | Linux agent CI parity | `cursor/phase1-stack-709a` | `docs/LINUX-AGENT-CI.md` (local/CI command parity) |
+| 4b | Audit JSON export | `cursor/phase1-stack-709a` | `GET /api/audit/export.json` for compliance packs |
 
-Items 1–4 are opened first; 5–9 follow in the same stack without merging until owner review.
+All items ship on the integration branch; **do not merge** until owner sign-off on the stack.
 
 ---
 
@@ -74,7 +75,7 @@ Items 1–4 are opened first; 5–9 follow in the same stack without merging unt
 |------------|-------|--------|----------------|
 | Syslog RFC 5424 (incl. TLS) | 1 | **Verified** `dlp/notify.py` | — |
 | CEF | 1 | **Verified** | — |
-| LEEF | 1 | **Not implemented** | LEEF encoder (PR 4) |
+| LEEF | 1 | **Verified** (PR #13) | `DLP_SIEM_FORMAT=leef`, `leef_incident()` |
 | Webhook / Teams / Slack | 1 | **Verified** | — |
 
 ### 6) Fine-grained policy conditions
@@ -108,7 +109,7 @@ Items 1–4 are opened first; 5–9 follow in the same stack without merging unt
 
 | Capability | Phase | Status | Phase 1 target |
 |------------|-------|--------|----------------|
-| BTC / ETH / TRON with checksum | 1 | **Not implemented** | Built-in detector + parity (PR 2) |
+| BTC / ETH / TRON with checksum | 1 | **Verified** (PR #14) | `crypto_wallet` detector + Go parity |
 
 ### 10) macOS / Linux agent parity
 

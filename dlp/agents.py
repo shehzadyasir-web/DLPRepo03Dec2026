@@ -261,6 +261,7 @@ class FleetMixin:
                    "sanctioned_cloud": pol.org.sanctioned_cloud,
                    "cde_device_patterns": [c[len("device:"):] for c in (pol.org.cde_locations or []) if c.startswith("device:")],
                    "ai_domains": browser.get("ai_domains", DEFAULT_AI_DOMAINS),
+                   "sanctioned_ai_domains": browser.get("sanctioned_ai_domains", []),
                    "browser_inspect_all_uploads": bool(browser.get("inspect_all_uploads", True)),
                    "identifiers": idents, "rules": rules}
         p = b64u(json.dumps(payload, separators=(",", ":"), sort_keys=True).encode())
