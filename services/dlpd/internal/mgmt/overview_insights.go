@@ -269,8 +269,12 @@ func (s *Server) riskComponents(r *http.Request, p *Principal) map[string]float6
 	out["agents_unhealthy"] = ah
 	out["mfa_gap"] = 0.0
 	out["compliance_fail"] = 0.0
+	panSad := `(has_pan = 1 OR has_sad = 1)`
+	if s.dialect == "postgresql" {
+		panSad = `(has_pan IS TRUE OR has_sad IS TRUE)`
+	}
 	var exp int
-	_ = s.queryRow(r.Context(), `SELECT COUNT(*) FROM incidents WHERE created_at >= ?`+wh+` AND (has_pan = 1 OR has_sad = 1)`,
+	_ = s.queryRow(r.Context(), `SELECT COUNT(*) FROM incidents WHERE created_at >= ?`+wh+` AND `+panSad,
 		append([]any{start}, args...)...).Scan(&exp)
 	de := float64(exp) * 2.5
 	if de > 100 {

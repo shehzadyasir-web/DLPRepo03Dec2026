@@ -174,9 +174,13 @@ class OverviewInsights:
         would_block = min(100.0, would * 4.0)
 
         start30 = start
+        pan_sad = (
+            "(has_pan IS TRUE OR has_sad IS TRUE)"
+            if self.db.dialect == "postgresql"
+            else "(has_pan = 1 OR has_sad = 1)"
+        )
         exp_row = self.db.execute(
-            f"SELECT COUNT(*) AS n FROM incidents WHERE created_at >= ?"
-            f" AND (has_pan = 1 OR has_sad = 1){wh}",
+            f"SELECT COUNT(*) AS n FROM incidents WHERE created_at >= ? AND {pan_sad}{wh}",
             [start30] + args,
         )
         exp_n = int(exp_row[0]["n"]) if exp_row else 0
