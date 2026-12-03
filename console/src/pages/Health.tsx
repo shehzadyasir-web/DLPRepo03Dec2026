@@ -22,7 +22,7 @@ export default function HealthPage({ me }: { me: Me }) {
   const [cov, setCov] = useState<Record<string, unknown> | null>(null);
   const [err, setErr] = useState("");
 
-  useEffect(() => {
+  const load = () => {
     Promise.all([
       api<Health>("/api/health"),
       api<Record<string, unknown>>("/api/coverage").catch(() => ({})),
@@ -32,6 +32,10 @@ export default function HealthPage({ me }: { me: Me }) {
         setCov(c);
       })
       .catch((e) => setErr(e.message));
+  };
+
+  useEffect(() => {
+    load();
   }, []);
 
   const c = hl?.coverage || {};
@@ -59,6 +63,7 @@ export default function HealthPage({ me }: { me: Me }) {
                 <th>Status</th>
                 <th>Last event</th>
                 <th>Buffered</th>
+                {can(me, "connector.manage") ? <th></th> : null}
               </tr>
             </thead>
             <tbody>
@@ -69,13 +74,34 @@ export default function HealthPage({ me }: { me: Me }) {
                   <td><span className={`badge ${x.available ? "low" : "critical"}`}>{x.available ? "available" : x.detail || "down"}</span></td>
                   <td className="muted">{fmtTs(x.last_event_at)}</td>
                   <td>{x.buffered_batches ?? "—"}</td>
+                  {can(me, "connector.manage") ? (
+                    <td>
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={async () => {
+                          try {
+                            await api(`/api/admin/connectors/${x.channel}`, {
+                              method: "POST",
+                              body: JSON.stringify({
+                                available: !x.available,
+                                reason: "simulated outage from console",
+                              }),
+                            });
+                            load();
+                          } catch (e) {
+                            setErr(String(e));
+                          }
+                        }}
+                      >
+                        {x.available ? "Simulate outage" : "Restore + replay"}
+                      </button>
+                    </td>
+                  ) : null}
                 </tr>
               ))}
             </tbody>
           </table>
-          {can(me, "connector.manage") && (
-            <p className="muted" style={{ marginBottom: 0 }}>Simulate outage/restore from the legacy console until React actions are ported.</p>
-          )}
         </div>
       )}
       {cov && Object.keys(cov).length > 0 && (
