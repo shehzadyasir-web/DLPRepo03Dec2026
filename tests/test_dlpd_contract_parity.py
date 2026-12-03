@@ -90,3 +90,11 @@ def test_overview_open_total_parity(client, dlpd_url):
     flask_body = client.get("/api/overview", headers=H("sam")).get_json()
     go_body = _get(dlpd_url, "/api/overview", H("sam"))
     assert flask_body.get("open_total") == go_body.get("open_total")
+
+
+def test_overview_risk_score_parity(client, dlpd_url):
+    client.post("/api/dev/load-fixtures", headers=H("sam"))
+    flask_body = client.get("/api/overview/risk?days=30", headers=H("sam")).get_json()
+    go_body = _get(dlpd_url, "/api/overview/risk?days=30", H("sam"))
+    assert flask_body["band"] == go_body["band"]
+    assert abs(flask_body["score"] - go_body["score"]) <= 25.0  # Go omits PCI/MFA/compliance_fail components

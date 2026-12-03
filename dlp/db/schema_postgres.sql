@@ -327,3 +327,11 @@ CREATE TABLE IF NOT EXISTS custom_rules (
   updated_at TIMESTAMPTZ NOT NULL,
   updated_by TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS overview_daily_snapshots (
+  day TEXT PRIMARY KEY,
+  risk_score DOUBLE PRECISION NOT NULL,
+  risk_components_json TEXT NOT NULL DEFAULT '{}',
+  compliance_json TEXT NOT NULL DEFAULT '{}',
+  recorded_at TIMESTAMPTZ NOT NULL
+);

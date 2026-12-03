@@ -1,10 +1,21 @@
 import { ReactNode } from "react";
 
-export default function PageHeader({ title, children }: { title: string; children?: ReactNode }) {
+export default function PageHeader({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: string;
+  children?: ReactNode;
+}) {
   return (
-    <header style={{ marginBottom: "1rem" }}>
-      <h1 style={{ marginBottom: "0.35rem" }}>{title}</h1>
-      {children}
+    <header className="page-header">
+      <div>
+        <h1 className="page-title">{title}</h1>
+        {description ? <p className="muted" style={{ margin: "4px 0 0" }}>{description}</p> : null}
+      </div>
+      {children ? <div className="page-header-actions">{children}</div> : null}
     </header>
   );
 }

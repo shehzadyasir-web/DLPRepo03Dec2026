@@ -5,65 +5,55 @@ import { Me, api } from "../api";
 import { can } from "../lib/perm";
 
 type Health = {
-  coverage?: {
-    fail_open_misses?: { reported?: boolean; count?: number; note?: string };
-    unsigned_binaries?: { warning?: boolean; note?: string };
-    policy_stale_agents?: number;
-    usb?: { enforcement?: string; note?: string };
-  };
+  coverage?: Record<string, unknown>;
   connectors?: { connector: string; channel: string; available: boolean; detail?: string; last_event_at?: string; buffered_batches?: number }[];
   policy_service?: { available: boolean; last_error?: string };
   database?: { dialect: string; driver?: string };
-  gaps?: { ts: string; connector: string; detail: string; buffered_events?: number; resolved_at?: string }[];
+  integrations?: { queue_depth?: number; durable_outbox?: boolean; siem?: boolean; webhook?: boolean; email_recipients?: number };
 };
 
 export default function HealthPage({ me }: { me: Me }) {
   const [hl, setHl] = useState<Health | null>(null);
-  const [cov, setCov] = useState<Record<string, unknown> | null>(null);
   const [err, setErr] = useState("");
 
   const load = () => {
-    Promise.all([
-      api<Health>("/api/health"),
-      api<Record<string, unknown>>("/api/coverage").catch(() => ({})),
-    ])
-      .then(([h, c]) => {
-        setHl(h);
-        setCov(c);
-      })
+    api<Health>("/api/health")
+      .then(setHl)
       .catch((e) => setErr(e.message));
   };
 
-  useEffect(() => {
-    load();
-  }, []);
+  useEffect(() => { load(); }, []);
 
-  const c = hl?.coverage || {};
+  const tiles = [
+    { name: "API", ok: true, detail: "Console origin" },
+    { name: "Database", ok: !!hl?.database?.dialect, detail: hl?.database ? `${hl.database.dialect} (${hl.database.driver || "default"})` : "—" },
+    { name: "Notify outbox", ok: (hl?.integrations?.queue_depth ?? 0) < 50, detail: hl?.integrations ? `depth ${hl.integrations.queue_depth ?? 0}` : "not configured" },
+    { name: "Policy compiler", ok: hl?.policy_service?.available !== false, detail: hl?.policy_service?.last_error || "serving bundles" },
+    { name: "Agent ingest", ok: (hl?.coverage as { policy_stale_agents?: number })?.policy_stale_agents !== undefined, detail: `${(hl?.coverage as { policy_stale_agents?: number })?.policy_stale_agents ?? 0} stale agents` },
+  ];
 
   return (
     <div>
-      <PageHeader title="Health &amp; coverage">
-        <p className="muted">Connector posture and enforcement coverage matrix.</p>
+      <PageHeader title="Health" description="Operational posture for API, datastore, notify outbox, policy service, and connectors.">
+        <button type="button" className="secondary" onClick={load}>Refresh</button>
       </PageHeader>
-      {err && <p style={{ color: "var(--danger)" }}>{err}</p>}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(160px,1fr))", gap: "0.75rem", marginBottom: "1rem" }}>
-        <Chip title="Fail-open misses" value={c.fail_open_misses?.reported ? String(c.fail_open_misses.count ?? 0) : "—"} tone={c.fail_open_misses?.count ? "bad" : "ok"} />
-        <Chip title="Policy stale agents" value={String(c.policy_stale_agents ?? 0)} tone={(c.policy_stale_agents ?? 0) > 0 ? "bad" : "ok"} />
-        <Chip title="USB enforcement" value={(c.usb?.enforcement || "—").replace(/_/g, " ")} tone="warn" />
-        <Chip title="Policy service" value={hl?.policy_service?.available ? "up" : "down"} tone={hl?.policy_service?.available ? "ok" : "bad"} />
+      {err && <p style={{ color: "var(--trend-down-fg)" }}>{err}</p>}
+      <div className="kpi-row">
+        {tiles.map((t) => (
+          <motionTile key={t.name} title={t.name} ok={t.ok} detail={t.detail} />
+        ))}
       </div>
       {hl?.connectors && (
-        <div className="card" style={{ marginBottom: "1rem", overflowX: "auto" }}>
-          <h3 style={{ marginTop: 0 }}>Connectors</h3>
+        <div className="card table-wrap" style={{ marginTop: 16, overflowX: "auto" }}>
+          <h3 className="card-title">Connectors</h3>
           <table className="grid">
             <thead>
               <tr>
-                <th>Name</th>
+                <th>Service</th>
                 <th>Channel</th>
                 <th>Status</th>
-                <th>Last event</th>
-                <th>Buffered</th>
-                {can(me, "connector.manage") ? <th></th> : null}
+                <th>Last success</th>
+                <th>Queue</th>
               </tr>
             </thead>
             <tbody>
@@ -71,31 +61,18 @@ export default function HealthPage({ me }: { me: Me }) {
                 <tr key={x.connector + x.channel}>
                   <td>{x.connector}</td>
                   <td>{x.channel}</td>
-                  <td><span className={`badge ${x.available ? "low" : "critical"}`}>{x.available ? "available" : x.detail || "down"}</span></td>
+                  <td><span className={`pill ${x.available ? "status-active" : "critical"}`}>{x.available ? "healthy" : x.detail || "degraded"}</span></td>
                   <td className="muted">{fmtTs(x.last_event_at)}</td>
                   <td>{x.buffered_batches ?? "—"}</td>
                   {can(me, "connector.manage") ? (
                     <td>
-                      <button
-                        type="button"
-                        className="secondary"
-                        onClick={async () => {
-                          try {
-                            await api(`/api/admin/connectors/${x.channel}`, {
-                              method: "POST",
-                              body: JSON.stringify({
-                                available: !x.available,
-                                reason: "simulated outage from console",
-                              }),
-                            });
-                            load();
-                          } catch (e) {
-                            setErr(String(e));
-                          }
-                        }}
-                      >
-                        {x.available ? "Simulate outage" : "Restore + replay"}
-                      </button>
+                      <button type="button" className="secondary" onClick={async () => {
+                        await api(`/api/admin/connectors/${x.channel}`, {
+                          method: "POST",
+                          body: JSON.stringify({ available: !x.available, reason: "console toggle (synthetic)" }),
+                        });
+                        load();
+                      }}>{x.available ? "Simulate fail" : "Restore"}</button>
                     </td>
                   ) : null}
                 </tr>
@@ -104,27 +81,16 @@ export default function HealthPage({ me }: { me: Me }) {
           </table>
         </div>
       )}
-      {cov && Object.keys(cov).length > 0 && (
-        <div className="card">
-          <h3>Coverage by channel</h3>
-          {Object.entries(cov).map(([ch, raw]) => (
-            <details key={ch} open style={{ marginBottom: "0.5rem" }}>
-              <summary><strong>{ch}</strong></summary>
-              <pre style={{ whiteSpace: "pre-wrap", fontSize: "0.85rem" }}>{JSON.stringify(raw, null, 2)}</pre>
-            </details>
-          ))}
-        </div>
-      )}
     </div>
   );
 }
 
-function Chip({ title, value, tone }: { title: string; value: string; tone: "ok" | "bad" | "warn" }) {
-  const cls = tone === "bad" ? "critical" : tone === "warn" ? "medium" : "low";
+function motionTile({ title, ok, detail }: { title: string; ok: boolean; detail: string }) {
   return (
-    <div className="card">
-      <div className="muted">{title}</div>
-      <div style={{ fontSize: "1.35rem", fontWeight: 600 }}><span className={`badge ${cls}`}>{value}</span></div>
+    <div className="card kpi-tile">
+      <div className="kpi-label muted">{title}</div>
+      <div><span className={`pill ${ok ? "status-active" : "high"}`}>{ok ? "up" : "check"}</span></div>
+      <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>{detail}</div>
     </div>
   );
 }

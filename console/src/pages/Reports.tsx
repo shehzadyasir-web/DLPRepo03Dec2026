@@ -1,6 +1,20 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Legend,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import PageHeader from "../components/PageHeader";
-import { Me, api, getToken } from "../api";
+import KpiTile from "../components/KpiTile";
+import ExportCsvModal from "../components/ExportCsvModal";
+import { Me, api, getToken, Incident } from "../api";
 import { can } from "../lib/perm";
 import { fmtTs } from "../lib/format";
 
@@ -9,45 +23,40 @@ const CHANNELS = ["network", "email", "endpoint", "cloud"];
 type TrendDay = { day: string; network?: number; email?: number; endpoint?: number; cloud?: number };
 type ReportSummary = {
   range?: { from: string; to: string; basis?: string };
+  channels?: string[];
   totals?: {
     incidents: number;
     high_or_critical?: number;
     by_channel?: Record<string, number>;
+    by_severity?: Record<string, number>;
   };
   trend?: TrendDay[];
-  top_rules?: { rule: string; name: string; incidents: number; high_or_critical: number }[];
-  top_users?: { key: string; incidents: number }[];
-  quality?: { median_hours_to_close?: number; mean_hours_to_close?: number };
-  enforcement_impact?: { would_have_been_stopped_in_monitor_mode?: Record<string, { block?: number; quarantine?: number }> };
 };
 
 function isoDay(d: Date) {
   return d.toISOString().slice(0, 10);
 }
 
-function fmtRange(from?: string, to?: string) {
-  if (!from || !to) return "—";
-  return `${fmtTs(from).slice(0, 10)} through ${fmtTs(to).slice(0, 10)}`;
-}
-
-function wouldHaveBlocked(data: ReportSummary | null) {
-  if (!data?.enforcement_impact?.would_have_been_stopped_in_monitor_mode) return 0;
-  return Object.values(data.enforcement_impact.would_have_been_stopped_in_monitor_mode).reduce(
-    (sum, ch) => sum + (ch.block || 0) + (ch.quarantine || 0),
-    0,
-  );
+function downloadBlob(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 export default function ReportsPage({ me }: { me: Me }) {
   const [from, setFrom] = useState(() => {
     const d = new Date();
-    d.setDate(d.getDate() - 13);
+    d.setDate(d.getDate() - 29);
     return isoDay(d);
   });
   const [to, setTo] = useState(() => isoDay(new Date()));
   const [chans, setChans] = useState<string[]>(CHANNELS);
   const [data, setData] = useState<ReportSummary | null>(null);
   const [err, setErr] = useState("");
+  const [modal, setModal] = useState(false);
 
   const scope = me.channels?.length ? me.channels : CHANNELS;
 
@@ -66,29 +75,84 @@ export default function ReportsPage({ me }: { me: Me }) {
     run();
   }, []);
 
-  async function exportCsv(kind: "summary.csv" | "incidents.csv") {
+  const trendDual = useMemo(() => {
+    if (!data?.trend?.length) return [];
+    return data.trend.map((d) => ({
+      day: d.day.slice(5),
+      volume: scope.reduce((s, c) => s + ((d as Record<string, number>)[c] || 0), 0),
+      items: scope.reduce((s, c) => s + ((d as Record<string, number>)[c] || 0), 0),
+    }));
+  }, [data, scope]);
+
+  const byChannel = useMemo(() => Object.entries(data?.totals?.by_channel || {}).map(([name, value]) => ({ name, value })), [data]);
+  const bySeverity = useMemo(() => Object.entries(data?.totals?.by_severity || {}).map(([name, value]) => ({ name, value })), [data]);
+
+  async function exportServer(kind: "summary.csv" | "incidents.csv") {
     const selected = chans.length ? chans.join(",") : "none";
     const qs = new URLSearchParams({ from, to, channel: selected });
     const res = await fetch(`/api/reports/${kind}?${qs}`, { headers: { Authorization: `Bearer ${getToken()}` } });
     if (!res.ok) throw new Error("Export failed");
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = kind;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadBlob(await res.blob(), kind);
   }
 
-  const mttc = data?.quality?.median_hours_to_close ?? data?.quality?.mean_hours_to_close;
+  async function exportFindingsDetail() {
+    const selected = chans.length ? chans.join(",") : "none";
+    const header = ["incident_id", "event_time", "channel", "severity", "detector", "part", "count", "samples_redacted"];
+    const lines = [header.join(",")];
+    const now = Date.now();
+    let cursor: number | null = null;
+    for (let page = 0; page < 50; page++) {
+      const qs = new URLSearchParams({ from, to, channel: selected, limit: "100" });
+      if (cursor) qs.set("cursor", String(cursor));
+      const batch = await api<{ items: Incident[]; next_cursor: number | null }>(`/api/incidents?${qs}`);
+      const fromMs = Date.parse(`${from}T00:00:00Z`);
+      const toMs = Date.parse(`${to}T23:59:59Z`);
+      for (const inc of batch.items) {
+        const t = Date.parse(inc.created_at);
+        if (!Number.isNaN(fromMs) && t < fromMs) continue;
+        if (!Number.isNaN(toMs) && t > toMs) continue;
+        const detail = await api<{
+          retention_until?: string;
+          summary?: { findings?: { detector?: string; part?: string; count?: number; samples_redacted?: string[] }[] };
+          event_ts?: string;
+        }>(`/api/incidents/${encodeURIComponent(inc.id)}`);
+        if (detail.retention_until && Date.parse(detail.retention_until) < now) continue;
+        const findings = detail.summary?.findings || [];
+        if (!findings.length) {
+          lines.push([inc.id, detail.event_ts || inc.created_at, inc.channel, inc.severity, "", "", "0", ""].map(csv).join(","));
+          continue;
+        }
+        for (const f of findings) {
+          lines.push([
+            inc.id,
+            detail.event_ts || inc.created_at,
+            inc.channel,
+            inc.severity,
+            f.detector || "",
+            f.part || "",
+            String(f.count ?? 0),
+            (f.samples_redacted || []).join(" | "),
+          ].map(csv).join(","));
+        }
+      }
+      cursor = batch.next_cursor;
+      if (!cursor) break;
+    }
+    downloadBlob(new Blob([lines.join("\n")], { type: "text/csv" }), "incidents-findings-detail.csv");
+  }
 
   return (
     <div>
-      <PageHeader title="Reports">
-        <p className="muted">Incident trends and KPIs for the selected date range and channels.</p>
+      <PageHeader title="Reports" description="Incident trends, dual-axis volume, and audited CSV export.">
+        {can(me, "report.export") ? (
+          <>
+            <button type="button" className="secondary" onClick={() => exportServer("summary.csv")}>Export summary</button>
+            <button type="button" onClick={() => setModal(true)}>Export incidents CSV</button>
+          </>
+        ) : null}
       </PageHeader>
-      {err && <p style={{ color: "var(--danger)" }}>{err}</p>}
-      <div className="card" style={{ marginBottom: "1rem", display: "flex", flexWrap: "wrap", gap: "0.75rem", alignItems: "end" }}>
+      {err && <p style={{ color: "var(--trend-down-fg)" }}>{err}</p>}
+      <div className="card" style={{ marginBottom: 16, display: "flex", flexWrap: "wrap", gap: 12, alignItems: "end" }}>
         <label>
           <span className="muted">From</span>
           <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} style={{ display: "block" }} />
@@ -99,114 +163,87 @@ export default function ReportsPage({ me }: { me: Me }) {
         </label>
         <div>
           <span className="muted">Channels</span>
-          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             {scope.map((c) => (
-              <label key={c} style={{ display: "flex", gap: "0.25rem", alignItems: "center" }}>
-                <input
-                  type="checkbox"
-                  checked={chans.includes(c)}
-                  onChange={() => setChans((prev) => (prev.includes(c) ? prev.filter((x) => x !== c) : [...prev, c]))}
-                />
+              <label key={c} style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                <input type="checkbox" checked={chans.includes(c)} onChange={() => setChans((p) => (p.includes(c) ? p.filter((x) => x !== c) : [...p, c]))} />
                 {c}
               </label>
             ))}
           </div>
         </div>
         <button type="button" onClick={run}>Apply</button>
-        {can(me, "report.export") && (
-          <>
-            <button type="button" className="secondary" onClick={() => exportCsv("summary.csv")}>Export summary CSV</button>
-            <button type="button" className="secondary" onClick={() => exportCsv("incidents.csv")}>Export incidents CSV</button>
-          </>
-        )}
       </div>
       {data && (
-        <div className="card">
-          <p className="muted">Range: {fmtRange(data.range?.from, data.range?.to)} ({data.range?.basis || "UTC"})</p>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(140px,1fr))", gap: "0.75rem", margin: "1rem 0" }}>
-            <Kpi label="Incidents" value={data.totals?.incidents} />
-            <Kpi label="High / critical" value={data.totals?.high_or_critical} />
-            <Kpi label="Would-have-blocked" value={wouldHaveBlocked(data)} />
-            <Kpi label="MTTC (hours)" value={mttc != null ? Math.round(mttc * 10) / 10 : undefined} />
+        <>
+          <p className="muted">Range {fmtTs(data.range?.from)} — {fmtTs(data.range?.to)}</p>
+          <div className="kpi-row">
+            <KpiTile label="Incidents" value={data.totals?.incidents ?? "—"} />
+            <KpiTile label="High / critical" value={data.totals?.high_or_critical ?? "—"} />
           </div>
-          {data.trend && data.trend.length > 0 && <TrendChart days={data.trend} channels={scope} />}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: "1rem", marginTop: "1rem" }}>
-            {data.top_rules?.length ? (
-              <motionTable title="Top rules" headers={["Rule", "Incidents"]} rows={data.top_rules.slice(0, 8).map((r) => [r.rule, String(r.incidents)])} />
-            ) : null}
-            {data.top_users?.length ? (
-              <motionTable title="Top users" headers={["User", "Incidents"]} rows={data.top_users.slice(0, 8).map((u) => [u.key, String(u.incidents)])} />
-            ) : null}
+          {trendDual.length > 0 && (
+            <div className="card" style={{ marginBottom: 16 }}>
+              <h3 className="card-title">Incidents over time</h3>
+              <ResponsiveContainer width="100%" height={280}>
+                <AreaChart data={trendDual}>
+                  <CartesianGrid stroke={css("chart-grid")} vertical={false} />
+                  <XAxis dataKey="day" stroke={css("text-muted")} fontSize={12} />
+                  <YAxis yAxisId="a" stroke={css("accent-bar")} fontSize={12} />
+                  <YAxis yAxisId="b" orientation="right" stroke={css("chart-b")} fontSize={12} />
+                  <Tooltip />
+                  <Legend verticalAlign="bottom" />
+                  <Area yAxisId="a" type="monotone" dataKey="volume" name="Volume" fill={css("accent-bar")} stroke={css("accent-bar")} fillOpacity={0.35} />
+                  <Area yAxisId="b" type="monotone" dataKey="items" name="Items" fill={css("chart-b")} stroke={css("chart-b")} fillOpacity={0.35} />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(280px,1fr))", gap: 16 }}>
+            <div className="card">
+              <h3 className="card-title">By channel</h3>
+              <ResponsiveContainer width="100%" height={220}>
+                <BarChart data={byChannel} layout="vertical">
+                  <CartesianGrid stroke={css("chart-grid")} horizontal={false} />
+                  <XAxis type="number" hide />
+                  <YAxis type="category" dataKey="name" width={72} fontSize={12} />
+                  <Bar dataKey="value" fill={css("accent-bar")} radius={4} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+            <div className="card">
+              <h3 className="card-title">By severity</h3>
+              <ResponsiveContainer width="100%" height={220}>
+                <BarChart data={bySeverity}>
+                  <CartesianGrid stroke={css("chart-grid")} vertical={false} />
+                  <XAxis dataKey="name" fontSize={12} />
+                  <YAxis fontSize={12} />
+                  <Bar dataKey="value" fill={css("chart-b")} radius={[4, 4, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
           </div>
-        </div>
+        </>
       )}
+      <ExportCsvModal
+        open={modal}
+        title="Export incidents as CSV"
+        onClose={() => setModal(false)}
+        onExport={async (mode) => {
+          if (mode === "redacted") await exportServer("incidents.csv");
+          else await exportFindingsDetail();
+        }}
+      />
     </div>
   );
 }
 
-function Kpi({ label, value }: { label: string; value?: number }) {
-  return (
-    <div className="card" style={{ padding: "0.75rem" }}>
-      <div className="muted">{label}</div>
-      <div style={{ fontSize: "1.5rem", fontWeight: 600 }}>{value ?? "—"}</div>
-    </div>
-  );
+function css(name: string): string {
+  return getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim() || "#5e15d4";
 }
 
-function motionTable({ title, headers, rows }: { title: string; headers: string[]; rows: string[][] }) {
-  return (
-    <div>
-      <h3>{title}</h3>
-      <table className="grid">
-        <thead><tr>{headers.map((h) => <th key={h}>{h}</th>)}</tr></thead>
-        <tbody>{rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody>
-      </table>
-    </div>
-  );
-}
-
-const COLORS: Record<string, string> = { network: "#257de0", email: "#f47230", endpoint: "#00b894", cloud: "#f2a600" };
-
-function TrendChart({ days, channels }: { days: TrendDay[]; channels: string[] }) {
-  const max = Math.max(1, ...days.flatMap((d) => channels.map((c) => (d as Record<string, number>)[c] || 0)));
-  const barW = 22;
-  const gap = 6;
-  const w = Math.max(320, days.length * (barW + gap) + 40);
-  const h = 160;
-  const totalSeries = days.map((d) => channels.reduce((s, ch) => s + ((d as Record<string, number>)[ch] || 0), 0));
-  const linePts = totalSeries.map((n, i) => `${20 + i * (barW + gap) + barW / 2},${h - 20 - (n / max) * (h - 40)}`).join(" ");
-  return (
-    <div style={{ marginTop: "1rem" }}>
-      <h3>Daily trend</h3>
-      <div className="card" style={{ overflowX: "auto" }}>
-        <svg width={w} height={h + 28} role="img" aria-label="Incidents per day by channel">
-          <polyline fill="none" stroke="var(--text)" strokeWidth={1.5} opacity={0.35} points={linePts} />
-          {days.map((d, i) => {
-            let y0 = h - 20;
-            const x = 20 + i * (barW + gap);
-            return (
-              <g key={d.day}>
-                {channels.map((ch) => {
-                  const n = (d as Record<string, number>)[ch] || 0;
-                  const bh = (n / max) * (h - 50);
-                  y0 -= bh;
-                  return (
-                    <rect key={ch} x={x} y={y0} width={barW} height={bh} fill={COLORS[ch] || "var(--accent)"} rx={2}>
-                      <title>{`${d.day} ${ch}: ${n}`}</title>
-                    </rect>
-                  );
-                })}
-                <text x={x + barW / 2} y={h + 8} fontSize={8} textAnchor="middle" fill="var(--muted)">{d.day}</text>
-              </g>
-            );
-          })}
-        </svg>
-        <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap", marginTop: "0.5rem" }}>
-          {channels.map((c) => (
-            <span key={c} className="muted"><span style={{ display: "inline-block", width: 10, height: 10, background: COLORS[c], marginRight: 4 }} />{c}</span>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
+function csv(v: string): string {
+  const s = v ?? "";
+  if (/^[=+\-@\t\r]/.test(s)) return `'${s.replace(/"/g, '""')}`;
+  if (s.includes(",") || s.includes('"') || s.includes("\n")) return `"${s.replace(/"/g, '""')}"`;
+  return s;
 }
