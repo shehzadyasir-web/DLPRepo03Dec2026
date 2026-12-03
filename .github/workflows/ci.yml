@@ -7,6 +7,11 @@ on:
   push:
   pull_request:
 
+# One run per branch (push + pull_request synchronize share the same group).
+concurrency:
+  group: ci-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
   pull-requests: read   # gitleaks-action on pull_request needs PR commit list
