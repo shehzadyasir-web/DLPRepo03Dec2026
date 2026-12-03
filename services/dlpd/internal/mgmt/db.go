@@ -6,15 +6,23 @@ import (
 	"os"
 	"strings"
 
+	_ "github.com/lib/pq"
 	_ "github.com/mattn/go-sqlite3"
 )
 
-func OpenDB() (*sql.DB, error) {
+// DB wraps database/sql with dialect metadata for placeholder rewriting.
+type DB struct {
+	*sql.DB
+	Dialect string
+}
+
+func OpenDB() (*DB, error) {
 	url := os.Getenv("DLP_DATABASE_URL")
 	if url == "" {
 		return nil, fmt.Errorf("DLP_DATABASE_URL not set")
 	}
-	if strings.HasPrefix(url, "sqlite:") {
+	switch {
+	case strings.HasPrefix(url, "sqlite:"):
 		path := strings.TrimPrefix(url, "sqlite:///")
 		path = strings.TrimPrefix(path, "sqlite://")
 		if strings.HasPrefix(path, "./") {
@@ -25,7 +33,15 @@ func OpenDB() (*sql.DB, error) {
 			return nil, err
 		}
 		db.SetMaxOpenConns(4)
-		return db, nil
+		return &DB{DB: db, Dialect: "sqlite"}, nil
+	case strings.HasPrefix(url, "postgres"):
+		db, err := sql.Open("postgres", url)
+		if err != nil {
+			return nil, err
+		}
+		db.SetMaxOpenConns(8)
+		return &DB{DB: db, Dialect: "postgres"}, nil
+	default:
+		return nil, fmt.Errorf("unsupported DLP_DATABASE_URL scheme")
 	}
-	return nil, fmt.Errorf("postgres dlpd reader not implemented yet; keep Flask for this database")
 }

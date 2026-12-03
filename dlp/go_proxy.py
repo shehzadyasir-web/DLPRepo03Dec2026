@@ -21,6 +21,11 @@ _RULES: list[tuple[str, re.Pattern[str]]] = [
     ("GET", re.compile(r"^/api/audit$")),
     ("GET", re.compile(r"^/api/policy/versions$")),
     ("GET", re.compile(r"^/api/policy/versions/\d+$")),
+    ("GET", re.compile(r"^/api/agent-releases$")),
+    ("GET", re.compile(r"^/api/agent-enrollment-tokens$")),
+    ("POST", re.compile(r"^/api/incidents/(INC-\d{8})/assign$")),
+    ("POST", re.compile(r"^/api/incidents/(INC-\d{8})/status$")),
+    ("POST", re.compile(r"^/api/incidents/(INC-\d{8})/comments$")),
 ]
 
 

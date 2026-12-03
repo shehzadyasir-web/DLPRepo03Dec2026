@@ -21,11 +21,11 @@ func main() {
 	flag.Parse()
 	if os.Getenv("DLP_DATABASE_URL") != "" {
 		mux := http.NewServeMux()
-		db, err := mgmt.OpenDB()
+		dbase, err := mgmt.OpenDB()
 		if err != nil {
 			log.Fatalf("database: %v", err)
 		}
-		srv := mgmt.NewServer(db)
+		srv := mgmt.NewServer(dbase)
 		mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"ok":true,"service":"dlpd"}`))

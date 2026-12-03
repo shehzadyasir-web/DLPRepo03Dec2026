@@ -21,10 +21,19 @@ export default function AgentsPage() {
   const [data, setData] = useState<AgentsResp | null>(null);
   const [err, setErr] = useState("");
 
+  const [releases, setReleases] = useState<{ serial: number; version: string; ring: string; created_at: string }[]>([]);
+  const [tokens, setTokens] = useState<{ label: string; uses_left: number; expires_at?: string; revoked: boolean }[]>([]);
+
   useEffect(() => {
     api<AgentsResp>("/api/agents")
       .then(setData)
       .catch((e) => setErr(e.message));
+    api<{ items: typeof releases }>("/api/agent-releases")
+      .then((r) => setReleases(r.items))
+      .catch(() => {});
+    api<{ items: typeof tokens }>("/api/agent-enrollment-tokens")
+      .then((r) => setTokens(r.items))
+      .catch(() => {});
   }, []);
 
   return (
@@ -69,6 +78,33 @@ export default function AgentsPage() {
           </tbody>
         </table>
       </div>
+      {(releases.length > 0 || tokens.length > 0) && (
+        <div style={{ display: "grid", gap: "1rem", gridTemplateColumns: "repeat(auto-fit,minmax(280px,1fr))", marginTop: "1rem" }}>
+          <div className="card">
+            <h3 style={{ marginTop: 0 }}>Releases</h3>
+            <p className="muted">Promote/rollback still uses Flask step-up APIs.</p>
+            <table className="grid">
+              <thead><tr><th>Ver</th><th>Ring</th><th>When</th></tr></thead>
+              <tbody>
+                {releases.map((r) => (
+                  <tr key={r.serial}><td>{r.version}</td><td>{r.ring}</td><td className="muted">{fmtTs(r.created_at)}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="card">
+            <h3 style={{ marginTop: 0 }}>Enrollment tokens</h3>
+            <table className="grid">
+              <thead><tr><th>Label</th><th>Uses</th><th>Expires</th></tr></thead>
+              <tbody>
+                {tokens.map((t) => (
+                  <tr key={t.label}><td>{t.label}</td><td>{t.uses_left}</td><td className="muted">{fmtTs(t.expires_at)}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

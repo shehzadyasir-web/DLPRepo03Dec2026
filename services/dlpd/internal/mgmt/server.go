@@ -13,13 +13,14 @@ import (
 )
 
 type Server struct {
-	db   *sql.DB
-	auth *Auth
-	dev  bool
+	db      *sql.DB
+	dialect string
+	auth    *Auth
+	dev     bool
 }
 
-func NewServer(db *sql.DB) *Server {
-	return &Server{db: db, auth: NewAuth(db), dev: os.Getenv("DLP_DEV_MODE") == "1"}
+func NewServer(db *DB) *Server {
+	return &Server{db: db.DB, dialect: db.Dialect, auth: NewAuth(db.DB), dev: os.Getenv("DLP_DEV_MODE") == "1"}
 }
 
 func (s *Server) Register(mux *http.ServeMux) {
@@ -32,6 +33,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/audit", s.handleAudit)
 	mux.HandleFunc("GET /api/policy/versions", s.handlePolicyVersions)
 	mux.HandleFunc("GET /api/policy/versions/{ver}", s.handlePolicyVersion)
+	s.RegisterWrites(mux)
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
@@ -111,7 +113,7 @@ func (s *Server) handleIncidents(w http.ResponseWriter, r *http.Request) {
 	q := `SELECT seq, created_at, event_ts, channel, source, event_type, severity, user_id, destination,
 		status, outcome, rules, summary, notes, assignee, resolution, has_pan, has_sad, offline, simulated
 		FROM incidents ` + where + ` ORDER BY seq DESC LIMIT ?`
-	rows, err := s.db.QueryContext(r.Context(), q, args...)
+	rows, err := s.query(r.Context(), q, args...)
 	if err != nil {
 		http.Error(w, `{"error":"database"}`, http.StatusInternalServerError)
 		return
@@ -155,7 +157,7 @@ func (s *Server) handleIncident(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	seq, _ := strconv.ParseInt(m[1], 10, 64)
-	row := s.db.QueryRowContext(r.Context(), `SELECT seq, created_at, event_ts, channel, source, event_type, severity,
+	row := s.queryRow(r.Context(), `SELECT seq, created_at, event_ts, channel, source, event_type, severity,
 		user_id, destination, status, outcome, rules, summary, notes, assignee, resolution, has_pan, has_sad, offline, simulated
 		FROM incidents WHERE seq = ?`, seq)
 	item, err := scanIncidentRow(row)
@@ -193,19 +195,19 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	cut24 := time.Now().UTC().Add(-24 * time.Hour).Format("2006-01-02T15:04:05Z07:00")
 	var new24 int
-	_ = s.db.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM incidents`+where+` AND created_at >= ?`, append(args, cut24)...).Scan(&new24)
+	_ = s.queryRow(r.Context(), `SELECT COUNT(*) FROM incidents`+where+` AND created_at >= ?`, append(args, cut24)...).Scan(&new24)
 	openWhere := " WHERE status IN ('open','in_progress')"
 	if len(p.Channels) > 0 {
 		openWhere += " AND channel IN (" + placeholders(len(p.Channels)) + ")"
 	}
 	var openTotal int
-	_ = s.db.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM incidents`+openWhere, args...).Scan(&openTotal)
+	_ = s.queryRow(r.Context(), `SELECT COUNT(*) FROM incidents`+openWhere, args...).Scan(&openTotal)
 	out := map[string]any{"new_24h": new24, "open_total": openTotal}
 	if p.Can("agent.manage") {
 		var enrolled, healthy int
 		cutoff := time.Now().UTC().Add(-15 * time.Minute).Format("2006-01-02T15:04:05Z07:00")
-		_ = s.db.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM agents WHERE status = 'active'`).Scan(&enrolled)
-		_ = s.db.QueryRowContext(r.Context(), `SELECT COUNT(*) FROM agents WHERE status = 'active' AND last_seen >= ?`, cutoff).Scan(&healthy)
+		_ = s.queryRow(r.Context(), `SELECT COUNT(*) FROM agents WHERE status = 'active'`).Scan(&enrolled)
+		_ = s.queryRow(r.Context(), `SELECT COUNT(*) FROM agents WHERE status = 'active' AND last_seen >= ?`, cutoff).Scan(&healthy)
 		out["agents"] = map[string]any{"enrolled": enrolled, "healthy": healthy}
 	}
 	writeJSON(w, out)
@@ -232,7 +234,7 @@ func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
 	if !requirePerm(w, p, "agent.manage") {
 		return
 	}
-	rows, err := s.db.QueryContext(r.Context(), `SELECT agent_id, host, os, arch, version, last_user, first_seen, last_seen,
+	rows, err := s.query(r.Context(), `SELECT agent_id, host, os, arch, version, last_user, first_seen, last_seen,
 		status, queue_depth, tamper_count, last_tamper, protection FROM agents ORDER BY host LIMIT 5000`)
 	if err != nil {
 		http.Error(w, `{"error":"database"}`, http.StatusInternalServerError)
@@ -310,7 +312,7 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 	}
 	sql += " ORDER BY seq DESC LIMIT ?"
 	args = append(args, limit)
-	rows, err := s.db.QueryContext(r.Context(), sql, args...)
+	rows, err := s.query(r.Context(), sql, args...)
 	if err != nil {
 		http.Error(w, `{"error":"database"}`, http.StatusInternalServerError)
 		return
@@ -340,7 +342,7 @@ func (s *Server) handlePolicyVersions(w http.ResponseWriter, r *http.Request) {
 	if !requirePerm(w, p, "policy.read") {
 		return
 	}
-	rows, err := s.db.QueryContext(r.Context(), `SELECT version, status, author, created_at, comment, approved_by,
+	rows, err := s.query(r.Context(), `SELECT version, status, author, created_at, comment, approved_by,
 		activated_at, parent_version, pilot_groups, pilot_by, pilot_at, pilot_ended_at FROM policy_versions ORDER BY version DESC`)
 	if err != nil {
 		http.Error(w, `{"error":"database"}`, http.StatusInternalServerError)
@@ -391,7 +393,7 @@ func (s *Server) handlePolicyVersion(w http.ResponseWriter, r *http.Request) {
 	}
 	ver, _ := strconv.Atoi(r.PathValue("ver"))
 	var yamlText, status, author, created, comment string
-	err = s.db.QueryRowContext(r.Context(), `SELECT yaml, status, author, created_at, comment FROM policy_versions WHERE version = ?`, ver).
+	err = s.queryRow(r.Context(), `SELECT yaml, status, author, created_at, comment FROM policy_versions WHERE version = ?`, ver).
 		Scan(&yamlText, &status, &author, &created, &comment)
 	if err == sql.ErrNoRows {
 		http.Error(w, `{"error":"not found"}`, http.StatusNotFound)

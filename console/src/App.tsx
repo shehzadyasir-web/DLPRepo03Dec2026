@@ -10,6 +10,7 @@ import AgentsPage from "./pages/Agents";
 import AuditPage from "./pages/Audit";
 import UsersPage from "./pages/Users";
 import ReportsPage from "./pages/Reports";
+import HealthPage from "./pages/Health";
 import { Me, api, getToken } from "./api";
 
 export default function App() {
@@ -42,6 +43,7 @@ export default function App() {
         <Route path="/audit" element={<AuditPage />} />
         <Route path="/users" element={<UsersPage />} />
         <Route path="/reports" element={<ReportsPage me={me} />} />
+        <Route path="/health" element={<HealthPage me={me} />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Shell>

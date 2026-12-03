@@ -64,6 +64,14 @@
 
 **Still on Flask (not blocked, next slices):** POST/policy mutations, ingest, full `reports.summary` port, PostgreSQL reader in `dlpd`, compliance compute, step-up in Go
 
+## Phase 5 — Postgres + writes + console polish (branch `cursor/phase-5-go-writes-react-health-709a`)
+
+- Rebuilt PR stack **#1–#4** on clean phase-0 tip (CI fix only on phase-0)
+- `dlpd`: **PostgreSQL** + incident **POST** assign/status/comments; agent release/enrollment **read** APIs
+- `docs/DLPD-MIGRATION.md` — explicit Flask fallback for policy, ingest, auth, reports, compliance
+- React: **Health & coverage**, agent release/enrollment panels, **report trend chart**
+- **Remaining in Flask:** policy engine, ingest, OIDC/MFA/step-up, report engine, PCI/RMiT/PDPA compute, agent promote/enrollment writes
+
 ## Stack target (unchanged)
 
 | Layer | Target |

@@ -10,6 +10,7 @@ const NAV: { to: string; label: string; perm?: string }[] = [
   { to: "/reports", label: "Reports", perm: "report.read" },
   { to: "/policy", label: "Policy", perm: "policy.read" },
   { to: "/agents", label: "Agents", perm: "agent.manage" },
+  { to: "/health", label: "Health", perm: "incident.read" },
   { to: "/compliance", label: "Compliance", perm: "compliance.read" },
   { to: "/audit", label: "Audit", perm: "audit.read" },
   { to: "/users", label: "Users", perm: "user.manage" },
