@@ -98,7 +98,10 @@ def app(db, users_file, tmp_path, monkeypatch):
     monkeypatch.setattr(appmod, "Database", lambda url: db)
     a = appmod.create_app("ignored://", users_file, tmp_path / "data", dev_mode=True)
     a.config["TESTING"] = True
-    return a
+    yield a
+    n = a.config.get("NOTIFIER")
+    if n is not None and getattr(n, "enabled", False):
+        n.close()
 
 
 @pytest.fixture

@@ -13,6 +13,7 @@ def test_durable_outbox_delivers_webhook(app, monkeypatch):
     sent = []
     n = Notifier.from_env(db=db)
     n._post = lambda url, body: sent.append(body)
+    n._ensure_worker = lambda: None  # durable delivery is asserted manually below
     n.incident({"id": "INC-00000001", "severity": "high", "channel": "email", "event_type": "send",
                 "user": "u@x", "destination": "d", "rules": [{"id": "R-1", "name": "test"}], "summary": {},
                 "desired_action": "alert", "effective_action": "alert", "mode": "monitor", "simulated": True,
@@ -26,6 +27,7 @@ def test_durable_outbox_delivers_webhook(app, monkeypatch):
     assert sent
     rows = db.execute("SELECT status FROM notify_outbox")
     assert rows[0]["status"] == "sent"
+    n.close()
 
 
 def test_outbox_enqueue_is_durable(app):

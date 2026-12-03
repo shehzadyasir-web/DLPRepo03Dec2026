@@ -213,6 +213,8 @@ class Notifier:
         self._q: queue.Queue = queue.Queue(maxsize=10000)
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._closed = False
 
     @classmethod
     def from_env(cls, db: Any = None) -> "Notifier":
@@ -281,10 +283,11 @@ class Notifier:
     def _run(self) -> None:
         if self._durable:
             from . import outbox
-            while True:
+            while not self._stop.is_set():
                 row = outbox.claim_one(self._db)
                 if not row:
-                    time.sleep(0.5)
+                    if self._stop.wait(0.5):
+                        break
                     continue
                 kind, payload = row["kind"], row["payload"]
                 item = (kind, payload["line"] if kind == "siem" else payload)
@@ -294,12 +297,34 @@ class Notifier:
                     outbox.mark_failed(self._db, row["id"], row["attempts"],
                                        self.stats.get("last_error") or "delivery failed")
             return
-        while True:
-            item = self._q.get()
+        while not self._stop.is_set():
+            try:
+                item = self._q.get(timeout=0.5)
+            except queue.Empty:
+                continue
+            if item is None:
+                self._q.task_done()
+                break
             try:
                 self._deliver_with_retry(item)
             finally:
                 self._q.task_done()
+
+    def close(self, timeout: float = 2.0) -> None:
+        """Stop the background worker (tests and graceful shutdown)."""
+        if self._closed:
+            return
+        self._closed = True
+        self._stop.set()
+        if not self._durable:
+            try:
+                self._q.put_nowait(None)
+            except queue.Full:
+                pass
+        with self._lock:
+            t = self._thread
+        if t is not None and t.is_alive():
+            t.join(timeout)
 
     def _deliver_with_retry(self, item, attempts: int = 3) -> bool:
         for i in range(attempts):

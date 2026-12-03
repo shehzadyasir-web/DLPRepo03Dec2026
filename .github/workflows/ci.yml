@@ -26,6 +26,9 @@ jobs:
           --health-cmd "pg_isready -U dlp" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       DLP_TEST_PG_URL: postgresql://dlp:dlp-ci-pass@127.0.0.1:55432/dlp_test
+      DLP_ENV: development
+      DLP_DEV_MODE: "1"
+      PYTHONFAULTHANDLER: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
