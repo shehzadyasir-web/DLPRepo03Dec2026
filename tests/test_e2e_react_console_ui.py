@@ -98,6 +98,7 @@ def test_overview_renders_with_static_token(react_stack, page):
     _auth(page, base)
     page.goto(base + "/")
     expect(page.get_by_role("heading", name="Overview")).to_be_visible()
+    expect(page.get_by_text("Organisation risk score")).to_be_visible()
     _snap(page, "after-overview.png")
 
 

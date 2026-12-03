@@ -49,3 +49,29 @@ export type Overview = {
   pci?: { summary?: Record<string, number>; controls?: number };
   agents?: { total?: number; active?: number; stale?: number; healthy?: number; enrolled?: number };
 };
+
+export type OverviewRisk = {
+  score: number;
+  band: string;
+  delta_7d?: number | null;
+  delta_30d?: number | null;
+  trend: { day: string; score: number }[];
+  top_risky_users: { key: string; score: number; incidents: number }[];
+  top_risky_endpoints: { key: string; score: number; incidents: number }[];
+  kpis: {
+    mttr_hours?: number | null;
+    mttc_hours?: number | null;
+    actions: { block: number; warn: number; audit: number };
+    by_channel: Record<string, number>;
+    policy_coverage_pct?: number | null;
+    mfa_coverage_pct?: number | null;
+  };
+};
+
+export type FrameworkRing = { pct: number; pass: number; action: number; fail: number; info?: number };
+
+export type OverviewComplianceRate = {
+  overall_pct: number;
+  frameworks: Record<string, FrameworkRing>;
+  trend: { day: string; overall_pct?: number }[];
+};

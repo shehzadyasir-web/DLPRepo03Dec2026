@@ -35,6 +35,7 @@ from .idfile import apply_to_accounts, load_identity_files
 from .rbac import Directory, Principal
 from .reports import ReportError, ReportParams, Reports
 from .service import DlpService, Forbidden, LifecycleError
+from .overview_insights import OverviewContext, OverviewInsights
 from .store import AUDIT_ORIGIN, STATUSES, Store, load_key
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -574,6 +575,24 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
             out["security_24h"] = {"total": len(ev), "by_action": {a: sum(1 for e in ev if e["action"] == a)
                                                                    for a in sorted({e["action"] for e in ev})}}
         return jsonify(out)
+
+    @app.get("/api/overview/risk")
+    @auth("incident.read")
+    def overview_risk():
+        a = request.args
+        days = min(90, max(7, int(a.get("days", 90))))
+        ins = OverviewInsights(
+            OverviewContext(store=store, accounts=accounts, svc=svc, agents=agents, pci=pci, settings=cfg))
+        return jsonify(ins.risk_payload(g.principal, days))
+
+    @app.get("/api/overview/compliance-rate")
+    @auth("compliance.read")
+    def overview_compliance_rate():
+        a = request.args
+        days = min(90, max(7, int(a.get("days", 90))))
+        ins = OverviewInsights(
+            OverviewContext(store=store, accounts=accounts, svc=svc, agents=agents, pci=pci, settings=cfg))
+        return jsonify(ins.compliance_payload(g.principal, days))
 
     def coverage_chips() -> dict:
         """First-class Health chips: fail-open misses, unsigned builds, policy-stale, USB post-write."""

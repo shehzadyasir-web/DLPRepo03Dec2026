@@ -8,6 +8,8 @@ import {
   CartesianGrid,
   Cell,
   Legend,
+  Line,
+  LineChart,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -16,7 +18,7 @@ import {
   YAxis,
 } from "recharts";
 import PageHeader from "../components/PageHeader";
-import { Overview, api } from "../api";
+import { Overview, OverviewComplianceRate, OverviewRisk, api } from "../api";
 
 const SEV_ORDER = ["critical", "high", "medium", "low"];
 const SEV_COLORS: Record<string, string> = {
@@ -26,12 +28,28 @@ const SEV_COLORS: Record<string, string> = {
   low: "#16a34a",
 };
 
+const BAND_COLORS: Record<string, string> = {
+  low: "#16a34a",
+  medium: "#ca8a04",
+  high: "#ea580c",
+  critical: "#dc2626",
+};
+
+const FW_META: { id: string; label: string; path: string }[] = [
+  { id: "pci", label: "PCI DSS", path: "/compliance" },
+  { id: "rmit", label: "BNM RMiT", path: "/compliance" },
+  { id: "pdpa", label: "PDPA", path: "/compliance" },
+];
+
 type TrendDay = { day: string; total?: number; network?: number; email?: number; endpoint?: number; cloud?: number };
 
 export default function OverviewPage() {
   const nav = useNavigate();
   const [data, setData] = useState<Overview | null>(null);
+  const [risk, setRisk] = useState<OverviewRisk | null>(null);
+  const [compliance, setCompliance] = useState<OverviewComplianceRate | null>(null);
   const [trend, setTrend] = useState<TrendDay[]>([]);
+  const [riskDays, setRiskDays] = useState(30);
   const [histMode, setHistMode] = useState<"realtime" | "historical">("historical");
   const [stackBy, setStackBy] = useState<"channel" | "severity">("channel");
   const [err, setErr] = useState("");
@@ -48,13 +66,17 @@ export default function OverviewPage() {
     Promise.all([
       api<Overview>("/api/overview"),
       api<{ trend?: TrendDay[] }>(`/api/reports/summary?${qs}`),
+      api<OverviewRisk>(`/api/overview/risk?days=${riskDays}`).catch(() => null),
+      api<OverviewComplianceRate>(`/api/overview/compliance-rate?days=${riskDays}`).catch(() => null),
     ])
-      .then(([ov, rep]) => {
+      .then(([ov, rep, rk, comp]) => {
         setData(ov);
         setTrend(rep.trend || []);
+        if (rk) setRisk(rk);
+        if (comp) setCompliance(comp);
       })
       .catch((e) => setErr(e.message));
-  }, []);
+  }, [riskDays]);
 
   const donut = useMemo(() => {
     const ob = data?.open_by_severity || {};
@@ -94,10 +116,101 @@ export default function OverviewPage() {
       <PageHeader title="Overview" description="Fleet posture, threats, and data movement across channels." />
       {err && <p style={{ color: "var(--trend-down-fg)" }}>{err}</p>}
 
-      <section style={{ display: "grid", gridTemplateColumns: "minmax(220px,1fr) repeat(4,minmax(140px,1fr))", gap: 16, marginBottom: 16 }}>
-        <div className="card" style={{ position: "relative", minHeight: 200 }}>
-          <h3 className="card-title">Active threats</h3>
-          <ResponsiveContainer width="100%" height={160}>
+      <section style={{ display: "grid", gridTemplateColumns: "1.1fr 1.4fr", gap: 16, marginBottom: 16 }}>
+        <div className="card">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
+            <h3 className="card-title">Organisation risk score</h3>
+            <div className="segmented">
+              {([7, 30, 90] as const).map((d) => (
+                <button key={d} type="button" className={riskDays === d ? "on" : ""} onClick={() => setRiskDays(d)}>
+                  {d}d
+                </button>
+              ))}
+            </div>
+          </div>
+          <div style={{ position: "relative" }}>
+            <RiskGauge score={risk?.score ?? 0} band={risk?.band ?? "low"} />
+            <TableCenter>
+              <span className="kpi-value tabular" style={{ fontSize: 32 }}>{risk?.score ?? "—"}</span>
+              <span className={`pill ${risk?.band ?? "low"}`}>{risk?.band ?? "—"}</span>
+              {risk?.delta_7d != null ? (
+                <DeltaBadge delta={risk.delta_7d} />
+              ) : null}
+            </TableCenter>
+          </div>
+          <ResponsiveContainer width="100%" height={90}>
+            <LineChart data={risk?.trend || []}>
+              <CartesianGrid stroke={chartGrid()} vertical={false} />
+              <XAxis dataKey="day" hide />
+              <YAxis domain={[0, 100]} hide />
+              <Tooltip formatter={(v: number) => [`${v}`, "Risk"]} />
+              <Line type="monotone" dataKey="score" stroke={BAND_COLORS[risk?.band ?? "low"]} dot={false} strokeWidth={2} />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+        <div className="card">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <h3 className="card-title">Compliance rate</h3>
+            <span className="kpi-value tabular">{compliance?.overall_pct ?? "—"}%</span>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 12, marginTop: 8 }}>
+            {FW_META.map((fw) => {
+              const ring = compliance?.frameworks?.[fw.id];
+              const pct = ring?.pct ?? 0;
+              const donutData = [
+                { name: "pass", value: pct, fill: "#16a34a" },
+                { name: "rest", value: Math.max(0, 100 - pct), fill: "var(--chart-grid)" },
+              ];
+              return (
+                <Link key={fw.id} to={fw.path} className="card" style={{ textDecoration: "none", padding: 12 }}>
+                  <div className="muted" style={{ fontSize: 12 }}>{fw.label}</div>
+                  <ResponsiveContainer width="100%" height={88}>
+                    <PieChart>
+                      <Pie data={donutData} dataKey="value" startAngle={90} endAngle={-270} innerRadius={28} outerRadius={40} stroke="none">
+                        {donutData.map((d, i) => (
+                          <Cell key={i} fill={d.fill} />
+                        ))}
+                      </Pie>
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <div className="tabular" style={{ textAlign: "center", fontWeight: 600 }}>{pct}%</div>
+                  <div className="muted" style={{ fontSize: 11, textAlign: "center" }}>
+                    {ring ? `${ring.pass} pass · ${ring.action} action · ${ring.fail} fail` : "—"}
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+          <ResponsiveContainer width="100%" height={72} style={{ marginTop: 8 }}>
+            <LineChart data={compliance?.trend || []}>
+              <Line type="monotone" dataKey="overall_pct" stroke="#5e15d4" dot={false} strokeWidth={2} />
+              <Tooltip />
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      </section>
+
+      <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 16, marginBottom: 16 }}>
+        <KpiTile label="MTTR (h)" value={fmtHours(risk?.kpis?.mttr_hours)} />
+        <KpiTile label="MTTC (h)" value={fmtHours(risk?.kpis?.mttc_hours)} />
+        <KpiTile label="Blocked" value={risk?.kpis?.actions?.block} />
+        <KpiTile label="Warned" value={risk?.kpis?.actions?.warn} />
+        <KpiTile label="Audited" value={risk?.kpis?.actions?.audit} />
+        <KpiTile label="Policy coverage" value={risk?.kpis?.policy_coverage_pct} suffix="%" />
+        <KpiTile label="MFA coverage" value={risk?.kpis?.mfa_coverage_pct} suffix="%" />
+        <KpiTile label="Open incidents" value={openTotal} />
+        <KpiTile label="New (24h)" value={data?.new_24h} />
+      </section>
+
+      <section style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}>
+        <RankList title="Top risky users" items={risk?.top_risky_users} onPick={(k) => nav(`/incidents?user=${encodeURIComponent(k)}`)} />
+        <RankList title="Top risky endpoints" items={risk?.top_risky_endpoints} onPick={(k) => nav(`/incidents?destination=${encodeURIComponent(k)}`)} />
+      </section>
+
+      <section style={{ display: "grid", gridTemplateColumns: "minmax(220px,1fr) repeat(3,minmax(140px,1fr))", gap: 16, marginBottom: 16 }}>
+        <div className="card" style={{ position: "relative", minHeight: 180 }}>
+          <h3 className="card-title">Open by severity</h3>
+          <ResponsiveContainer width="100%" height={140}>
             <PieChart>
               <Pie
                 data={donut.length ? donut : [{ name: "none", value: 1, fill: "#e4e2ee" }]}
@@ -107,8 +220,8 @@ export default function OverviewPage() {
                 cy="70%"
                 startAngle={180}
                 endAngle={0}
-                innerRadius={52}
-                outerRadius={72}
+                innerRadius={48}
+                outerRadius={66}
                 onClick={(_, i) => {
                   const s = donut[i]?.name;
                   if (s) nav(`/incidents?severity=${s}`);
@@ -125,16 +238,8 @@ export default function OverviewPage() {
             <span className="kpi-value tabular">{openTotal}</span>
             <span className="muted">open</span>
           </TableCenter>
-          <div className="chart-legend">
-            {donut.map((d) => (
-              <span key={d.name}>
-                <span className={`pill ${d.name}`}>{d.name}</span> {d.value}
-              </span>
-            ))}
-          </div>
         </div>
-        <KpiTile label="Incidents (24h)" value={data?.new_24h} trend="+12%" />
-        <KpiTile label="Blocked actions" value={wouldBlock(data)} />
+        <ChannelKpis byChannel={risk?.kpis?.by_channel} />
         <KpiTile label="Healthy agents" value={healthy} suffix={agents?.total != null ? ` / ${agents.total}` : undefined} />
         <KpiTile label="Compliance gaps" value={pciGaps(data)} />
       </section>
@@ -267,8 +372,90 @@ function totalItems(area: { items: number }[]) {
   return area.reduce((a, d) => a + d.items, 0).toLocaleString();
 }
 
-function wouldBlock(d: Overview | null) {
-  return d?.open_by_severity?.critical ?? 0;
+function fmtHours(v?: number | null) {
+  if (v == null || Number.isNaN(v)) return undefined;
+  return Math.round(v * 10) / 10;
+}
+
+function RiskGauge({ score, band }: { score: number; band: string }) {
+  const bg = [
+    { name: "low", value: 25, fill: "#16a34a33" },
+    { name: "med", value: 25, fill: "#ca8a0433" },
+    { name: "high", value: 25, fill: "#ea580c33" },
+    { name: "crit", value: 25, fill: "#dc262633" },
+  ];
+  const needle = [{ name: "score", value: Math.min(50, score / 2), fill: BAND_COLORS[band] || "#5e15d4" }];
+  return (
+    <ResponsiveContainer width="100%" height={130}>
+      <PieChart>
+        <Pie data={bg} dataKey="value" cx="50%" cy="85%" startAngle={180} endAngle={0} innerRadius={55} outerRadius={78} stroke="none">
+          {bg.map((e, i) => (
+            <Cell key={i} fill={e.fill} />
+          ))}
+        </Pie>
+        <Pie data={needle} dataKey="value" cx="50%" cy="85%" startAngle={180} endAngle={180 - score * 1.8} innerRadius={0} outerRadius={55} fill={BAND_COLORS[band]} stroke="none" />
+      </PieChart>
+    </ResponsiveContainer>
+  );
+}
+
+function DeltaBadge({ delta }: { delta: number }) {
+  const up = delta > 0;
+  const cls = up ? "trend-down" : delta < 0 ? "trend-up" : "muted";
+  const sign = delta > 0 ? "+" : "";
+  return (
+    <span className={cls} style={{ fontSize: 12, marginLeft: 6 }}>
+      {sign}{delta} (7d)
+    </span>
+  );
+}
+
+function RankList({
+  title,
+  items,
+  onPick,
+}: {
+  title: string;
+  items?: { key: string; score: number; incidents: number }[];
+  onPick: (key: string) => void;
+}) {
+  return (
+    <div className="card">
+      <h3 className="card-title">{title}</h3>
+      <ul style={{ margin: 0, paddingLeft: 0, listStyle: "none" }}>
+        {(items || []).slice(0, 8).map((row) => (
+          <li key={row.key}>
+            <button type="button" className="ghost" style={{ width: "100%", justifyContent: "space-between", display: "flex", padding: "6px 0" }} onClick={() => onPick(row.key)}>
+              <span>{row.key}</span>
+              <span className="muted tabular">
+                {row.score} · {row.incidents} open
+              </span>
+            </button>
+          </li>
+        ))}
+        {!items?.length ? <li className="muted">No open risk in scope.</li> : null}
+      </ul>
+    </div>
+  );
+}
+
+function ChannelKpis({ byChannel }: { byChannel?: Record<string, number> }) {
+  const rows = Object.entries(byChannel || {}).sort((a, b) => b[1] - a[1]).slice(0, 4);
+  return (
+    <div className="card">
+      <div className="muted">Incidents by channel (30d)</div>
+      {rows.length ? (
+        rows.map(([ch, n]) => (
+          <div key={ch} style={{ display: "flex", justifyContent: "space-between", marginTop: 8, fontSize: 13 }}>
+            <span className="pill">{ch}</span>
+            <span className="tabular">{n}</span>
+          </div>
+        ))
+      ) : (
+        <div className="muted" style={{ marginTop: 8 }}>—</div>
+      )}
+    </div>
+  );
 }
 
 function pciGaps(d: Overview | null) {
