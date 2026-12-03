@@ -91,10 +91,7 @@ def test_overview_renders_with_static_token(react_stack, page):
     base = react_stack
     _auth(page, base)
     page.goto(base + "/")
-    if page.locator("text=Overview").count():
-        expect(page.locator("text=Overview").first).to_be_visible()
-    else:
-        expect(page.locator("#root")).not_to_be_empty()
+    expect(page.get_by_role("heading", name="Overview")).to_be_visible()
     _snap(page, "after-overview.png")
 
 
