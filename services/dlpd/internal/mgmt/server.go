@@ -13,14 +13,17 @@ import (
 )
 
 type Server struct {
-	db      *sql.DB
-	dialect string
-	auth    *Auth
-	dev     bool
+	db       *sql.DB
+	dialect  string
+	auth     *Auth
+	accounts *Accounts
+	dev      bool
 }
 
 func NewServer(db *DB) *Server {
-	return &Server{db: db.DB, dialect: db.Dialect, auth: NewAuth(db.DB), dev: os.Getenv("DLP_DEV_MODE") == "1"}
+	s := &Server{db: db.DB, dialect: db.Dialect, auth: NewAuth(db.DB), dev: os.Getenv("DLP_DEV_MODE") == "1"}
+	s.accounts = NewAccounts(db.DB)
+	return s
 }
 
 func (s *Server) Register(mux *http.ServeMux) {
@@ -33,7 +36,54 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/audit", s.handleAudit)
 	mux.HandleFunc("GET /api/policy/versions", s.handlePolicyVersions)
 	mux.HandleFunc("GET /api/policy/versions/{ver}", s.handlePolicyVersion)
+	mux.HandleFunc("GET /api/policy/custom-rules", s.handleCustomRules)
 	s.RegisterWrites(mux)
+	if s.accounts != nil {
+		s.accounts.Register(mux)
+	}
+}
+
+func (s *Server) handleCustomRules(w http.ResponseWriter, r *http.Request) {
+	p, err := s.auth.Principal(r)
+	if err != nil {
+		http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+		return
+	}
+	if !requirePerm(w, p, "policy.read") {
+		return
+	}
+	rows, err := s.query(r.Context(), `SELECT id, name, enabled, rule_type, severity, action, channels_json,
+		spec_json, scope_json, compliance_json, min_matches, updated_at, updated_by FROM custom_rules ORDER BY id`)
+	if err != nil {
+		http.Error(w, `{"error":"database"}`, http.StatusInternalServerError)
+		return
+	}
+	defer rows.Close()
+	items := []map[string]any{}
+	for rows.Next() {
+		var id, name, ruleType, severity, action, channelsJ, specJ, scopeJ, compJ, updatedAt, updatedBy string
+		var enabled bool
+		var minMatches int
+		if err := rows.Scan(&id, &name, &enabled, &ruleType, &severity, &action, &channelsJ, &specJ, &scopeJ, &compJ,
+			&minMatches, &updatedAt, &updatedBy); err != nil {
+			continue
+		}
+		item := map[string]any{"id": id, "name": name, "enabled": enabled, "rule_type": ruleType, "severity": severity,
+			"action": action, "min_matches": minMatches, "updated_at": updatedAt, "updated_by": updatedBy}
+		var ch []string
+		_ = json.Unmarshal([]byte(channelsJ), &ch)
+		item["channels"] = ch
+		var spec, scope map[string]any
+		_ = json.Unmarshal([]byte(specJ), &spec)
+		_ = json.Unmarshal([]byte(scopeJ), &scope)
+		item["spec"] = spec
+		item["scope"] = scope
+		var compliance []string
+		_ = json.Unmarshal([]byte(compJ), &compliance)
+		item["compliance"] = compliance
+		items = append(items, item)
+	}
+	writeJSON(w, map[string]any{"items": items})
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
@@ -204,11 +254,13 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
 	_ = s.queryRow(r.Context(), `SELECT COUNT(*) FROM incidents`+openWhere, args...).Scan(&openTotal)
 	out := map[string]any{"new_24h": new24, "open_total": openTotal}
 	if p.Can("agent.manage") {
-		var enrolled, healthy int
+		var total, active, stale int
 		cutoff := time.Now().UTC().Add(-15 * time.Minute).Format("2006-01-02T15:04:05Z07:00")
-		_ = s.queryRow(r.Context(), `SELECT COUNT(*) FROM agents WHERE status = 'active'`).Scan(&enrolled)
-		_ = s.queryRow(r.Context(), `SELECT COUNT(*) FROM agents WHERE status = 'active' AND last_seen >= ?`, cutoff).Scan(&healthy)
-		out["agents"] = map[string]any{"enrolled": enrolled, "healthy": healthy}
+		_ = s.queryRow(r.Context(), `SELECT COUNT(*) FROM agents`).Scan(&total)
+		_ = s.queryRow(r.Context(), `SELECT COUNT(*) FROM agents WHERE status = 'active'`).Scan(&active)
+		_ = s.queryRow(r.Context(), `SELECT COUNT(*) FROM agents WHERE status = 'active' AND (last_seen IS NULL OR last_seen < ?)`, cutoff).Scan(&stale)
+		out["agents"] = map[string]any{"total": total, "active": active, "stale": stale, "healthy": active - stale,
+			"enrolled": total}
 	}
 	writeJSON(w, out)
 }
@@ -282,7 +334,7 @@ func agentSummary(items []map[string]any) map[string]any {
 			}
 		}
 	}
-	return map[string]any{"total": len(items), "active": active, "stale": stale}
+	return map[string]any{"total": len(items), "active": active, "stale": stale, "healthy": active - stale}
 }
 
 func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {

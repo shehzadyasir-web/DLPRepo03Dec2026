@@ -311,3 +311,19 @@ CREATE TABLE IF NOT EXISTS notify_outbox (
   last_error TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_notify_outbox_poll ON notify_outbox (status, next_attempt_at);
+
+CREATE TABLE IF NOT EXISTS custom_rules (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  rule_type TEXT NOT NULL,
+  severity TEXT NOT NULL,
+  action TEXT NOT NULL,
+  channels_json TEXT NOT NULL,
+  spec_json TEXT NOT NULL,
+  scope_json TEXT NOT NULL DEFAULT '{}',
+  compliance_json TEXT NOT NULL DEFAULT '[]',
+  min_matches INTEGER NOT NULL DEFAULT 1,
+  updated_at TIMESTAMPTZ NOT NULL,
+  updated_by TEXT NOT NULL
+);

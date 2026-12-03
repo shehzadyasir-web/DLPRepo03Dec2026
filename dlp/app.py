@@ -16,6 +16,7 @@ from functools import wraps
 from pathlib import Path
 from urllib.parse import urlparse
 
+import yaml
 from flask import Flask, Response, g, jsonify, request, send_from_directory, stream_with_context
 from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -76,6 +77,10 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         cfg.users_file = Path(users_file)
     if dev_mode is not None:
         cfg.dev_mode = dev_mode
+    if cfg.dev_mode:
+        cfg.allow_static_human_tokens = os.environ.get("DLP_ALLOW_STATIC_HUMAN_TOKENS", "1") == "1"
+    else:
+        cfg.allow_static_human_tokens = False
     cfg.validate()
     device_tls = os.environ.get("DLP_DEVICE_MTLS", "off")
     if device_tls not in ("off", "pilot", "required"):
@@ -342,11 +347,25 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         return send_from_directory(root, name)
 
     if react:
+        @app.get("/assets/<path:asset_path>")
+        def react_assets(asset_path: str):
+            target = (web / "assets" / asset_path).resolve()
+            if not str(target).startswith(str(web.resolve())) or not target.is_file():
+                from flask import abort
+                abort(404)
+            return send_from_directory(web / "assets", asset_path)
+
         @app.get("/<path:spa_path>")
         def spa_shell(spa_path: str):
             if spa_path.startswith("api/") or spa_path == "favicon.ico":
                 from flask import abort
                 abort(404)
+            if spa_path.startswith("assets/"):
+                from flask import abort
+                abort(404)
+            static = (web / spa_path).resolve()
+            if str(static).startswith(str(web.resolve())) and static.is_file():
+                return send_from_directory(web, spa_path)
             return send_from_directory(web, "index.html")
 
     # ------------------------------------------------------------------ identity
@@ -691,10 +710,13 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         pol, stale = svc.policy_service.current()
         if pol is None:
             return jsonify(error="no policy available", stale=True), 503
-        return jsonify(version=pol.version, name=pol.name, stale=stale,
+        raw = yaml.safe_load((store.active_policy() or {}).get("yaml") or "{}")
+        refs = list(raw.get("custom_rule_refs") or [])
+        return jsonify(version=pol.version, name=pol.name, stale=stale, custom_rule_refs=refs,
                        channels={c.value: vars(s) for c, s in pol.channels.items()},
                        rules=[{"id": r.id, "name": r.name, "severity": r.severity.value, "action": r.action.value,
-                               "channels": [c.value for c in r.channels], "enabled": r.enabled}
+                               "channels": [c.value for c in r.channels], "enabled": r.enabled,
+                               "custom": r.id.startswith("CUST-")}
                               for r in pol.rules],
                        exceptions=[{"id": e.id, "rule": e.rule, "owner": e.owner, "justification": e.justification,
                                     "ticket": e.ticket, "starts": e.starts.isoformat(),
@@ -775,6 +797,73 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     @auth("policy.approve", step_up=True)
     def emergency():
         return jsonify(active=svc.emergency_monitor(g.principal, body().get("reason", "")))
+
+    @app.get("/api/policy/custom-rules")
+    @auth("policy.read")
+    def custom_rules_list():
+        from . import custom_rules as cr
+        return jsonify(items=[cr.row_to_api(r) for r in store.list_custom_rules()])
+
+    @app.get("/api/policy/active/custom-rules")
+    @auth("policy.read")
+    def policy_custom_rules_state():
+        return jsonify(svc.policy_custom_rule_state())
+
+    @app.post("/api/policy/custom-rules")
+    @auth("policy.draft")
+    def custom_rules_create():
+        b = body()
+        b.setdefault("enabled", True)
+        out = svc.save_custom_rule_catalog(b, g.principal)
+        if b.get("attach"):
+            out["draft_version"] = svc.attach_custom_rule(out["rule"]["id"], g.principal, b.get("comment", ""))
+        return jsonify(out), 201
+
+    @app.put("/api/policy/custom-rules/<rid>")
+    @auth("policy.draft")
+    def custom_rules_update(rid):
+        b = body()
+        b["id"] = rid
+        return jsonify(svc.save_custom_rule_catalog(b, g.principal))
+
+    @app.delete("/api/policy/custom-rules/<rid>")
+    @auth("policy.draft", step_up=True)
+    def custom_rules_delete(rid):
+        detach = request.args.get("detach_policies") == "1"
+        try:
+            return jsonify(svc.delete_custom_rule_catalog(rid, g.principal, detach_policies=detach))
+        except LifecycleError as e:
+            msg = str(e)
+            if "referenced by policies" in msg:
+                refs = store.custom_rule_policy_references(rid)
+                return jsonify(error=msg, policies=refs), 409
+            if "no custom rule" in msg:
+                return jsonify(error="not found"), 404
+            raise
+
+    @app.post("/api/policy/active/custom-rules/attach")
+    @auth("policy.draft")
+    def custom_rules_attach():
+        b = body()
+        rid = str(b.get("rule_id") or b.get("id") or "")
+        return jsonify(draft_version=svc.attach_custom_rule(rid, g.principal, b.get("comment", "")))
+
+    @app.post("/api/policy/active/custom-rules/detach")
+    @auth("policy.draft")
+    def custom_rules_detach():
+        b = body()
+        rid = str(b.get("rule_id") or b.get("id") or "")
+        return jsonify(draft_version=svc.detach_custom_rule(rid, g.principal, b.get("comment", "")))
+
+    @app.post("/api/policy/custom-rules/test")
+    @auth("policy.draft")
+    def custom_rules_test():
+        from . import custom_rules as cr
+        b = body()
+        text = str(b.get("text") or "")
+        if not text.strip():
+            raise ValueError("text required")
+        return jsonify(cr.test_rule(b.get("rule") or b, text))
 
     # ------------------------------------------------------------------ reports
     def report_params() -> ReportParams:

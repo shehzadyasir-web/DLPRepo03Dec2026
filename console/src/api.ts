@@ -42,5 +42,10 @@ export type Incident = {
 export type Overview = {
   open_total?: number;
   new_24h?: number;
-  agents?: { enrolled?: number; healthy?: number };
+  open_by_severity?: Record<string, number>;
+  queue?: { unassigned?: number; by_assignee?: { assignee?: string; open: number }[] };
+  top_rules?: { id: string; name: string; open: number }[];
+  latest?: (Incident & { summary?: string })[];
+  pci?: { summary?: Record<string, number>; controls?: number };
+  agents?: { total?: number; active?: number; stale?: number; healthy?: number; enrolled?: number };
 };

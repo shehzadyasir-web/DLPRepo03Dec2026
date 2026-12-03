@@ -45,6 +45,26 @@ ul.tight { margin: 0.25rem 0 0; padding-left: 1.25rem; line-height: 1.45; }
 .grid th, .grid td { border-bottom: 1px solid var(--border); padding: 0.6rem 0.5rem; text-align: left; }
 .badge { display: inline-block; padding: 0.15rem 0.5rem; border-radius: 999px; font-size: 0.75rem; background: var(--surface-2); }
 .badge.critical { background: #fecaca; color: #7f1d1d; }
+.badge.high { background: #fed7aa; color: #9a3412; }
+.badge.medium { background: #fde68a; color: #92400e; }
+.badge.low { background: #bbf7d0; color: #166534; }
 :root.dark .badge.critical { background: #7f1d1d; color: #fecaca; }
+:root.dark .badge.high { background: #9a3412; color: #fed7aa; }
+:root.dark .badge.medium { background: #78350f; color: #fde68a; }
+:root.dark .badge.low { background: #14532d; color: #bbf7d0; }
+:root.dark .muted { color: #cbd5e1; }
+.sidebar-user { color: var(--text); font-weight: 600; }
+.table-clickable tbody tr { cursor: pointer; }
+.table-clickable tbody tr:hover { background: var(--surface-2); }
+.table-clickable tr.row-active { background: var(--accent-soft); }
+.drawer {
+  position: fixed; top: 0; right: 0; width: min(420px, 100vw); height: 100%;
+  background: var(--surface); border-left: 1px solid var(--border); padding: 1rem 1.25rem;
+  overflow-y: auto; box-shadow: var(--shadow); z-index: 40;
+}
+.drawer-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem; }
+.detail-list { display: grid; grid-template-columns: 7rem 1fr; gap: 0.35rem 0.75rem; font-size: 0.9rem; }
+.detail-list dt { color: var(--muted); margin: 0; }
+.detail-list dd { margin: 0; }
 .banner { padding: 0.5rem 1rem; background: #fef3c7; color: #92400e; border-bottom: 1px solid #fcd34d; font-size: 0.85rem; }
 :root.dark .banner { background: #422006; color: #fde68a; border-color: #78350f; }

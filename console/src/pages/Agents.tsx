@@ -15,16 +15,18 @@ type Agent = {
   tamper_count?: number;
 };
 
-type AgentsResp = { items: Agent[]; summary: { total: number; active: number; stale: number } };
+type AgentsResp = { items: Agent[]; summary: { total?: number; active: number; stale: number } };
 
 export default function AgentsPage() {
   const [data, setData] = useState<AgentsResp | null>(null);
   const [err, setErr] = useState("");
 
   const [releases, setReleases] = useState<{ serial: number; version: string; ring: string; created_at: string }[]>([]);
-  const [tokens, setTokens] = useState<{ label: string; uses_left: number; expires_at?: string; revoked: boolean }[]>([]);
+  const [tokens, setTokens] = useState<{ id: number; label: string; uses_left: number; expires_at?: string; revoked: boolean }[]>([]);
+  const [enLabel, setEnLabel] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
+  const reload = () => {
     api<AgentsResp>("/api/agents")
       .then(setData)
       .catch((e) => setErr(e.message));
@@ -34,17 +36,21 @@ export default function AgentsPage() {
     api<{ items: typeof tokens }>("/api/agent-enrollment-tokens")
       .then((r) => setTokens(r.items))
       .catch(() => {});
+  };
+
+  useEffect(() => {
+    reload();
   }, []);
 
   return (
     <div>
       <PageHeader title="Agents">
-        <p className="muted">Endpoint agent fleet (read view; approvals and release actions use the same API as the legacy console).</p>
+        <p className="muted">Endpoint agent fleet, release rings, and enrollment tokens.</p>
       </PageHeader>
       {err && <p style={{ color: "var(--danger)" }}>{err}</p>}
       {data?.summary && (
         <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap", marginBottom: "1rem" }}>
-          <div className="card"><Completion label="Total" value={data.summary.total} /></div>
+          <div className="card"><Completion label="Total" value={data.summary.total ?? data.items.length} /></div>
           <div className="card"><Completion label="Active" value={data.summary.active} /></div>
           <div className="card"><Completion label="Stale" value={data.summary.stale} /></div>
         </div>
@@ -82,29 +88,72 @@ export default function AgentsPage() {
         <div style={{ display: "grid", gap: "1rem", gridTemplateColumns: "repeat(auto-fit,minmax(280px,1fr))", marginTop: "1rem" }}>
           <div className="card">
             <h3 style={{ marginTop: 0 }}>Releases</h3>
-            <p className="muted">Promote/rollback still uses Flask step-up APIs.</p>
             <table className="grid">
-              <thead><tr><th>Ver</th><th>Ring</th><th>When</th></tr></thead>
+              <thead><tr><th>Ver</th><th>Ring</th><th>When</th><th></th></tr></thead>
               <tbody>
                 {releases.map((r) => (
-                  <tr key={r.serial}><td>{r.version}</td><td>{r.ring}</td><td className="muted">{fmtTs(r.created_at)}</td></tr>
+                  <tr key={r.serial}>
+                    <td>{r.version}</td><td>{r.ring}</td><td className="muted">{fmtTs(r.created_at)}</td>
+                    <td style={{ whiteSpace: "nowrap" }}>
+                      {r.ring !== "broad" ? (
+                        <button type="button" className="secondary" disabled={busy} onClick={async () => {
+                          setBusy(true);
+                          try { await api(`/api/agent-releases/${r.serial}/promote`, { method: "POST" }); reload(); }
+                          catch (e) { setErr(String(e)); } finally { setBusy(false); }
+                        }}>Promote to all</button>
+                      ) : null}
+                      <button type="button" className="secondary" disabled={busy} style={{ marginLeft: "0.35rem" }} onClick={async () => {
+                        setBusy(true);
+                        try { await api(`/api/agent-releases/${r.serial}/rollback`, { method: "POST", body: JSON.stringify({ ring: "broad" }) }); reload(); }
+                        catch (e) { setErr(String(e)); } finally { setBusy(false); }
+                      }}>Rollback</button>
+                    </td>
+                  </tr>
                 ))}
               </tbody>
             </table>
           </div>
           <div className="card">
             <h3 style={{ marginTop: 0 }}>Enrollment tokens</h3>
+            <motionRow label={enLabel} onLabel={setEnLabel} busy={busy} onCreate={async () => {
+              setBusy(true);
+              try {
+                await api("/api/agent-enrollment-tokens", { method: "POST", body: JSON.stringify({ label: enLabel, uses: 5, ttl_hours: 168 }) });
+                setEnLabel("");
+                reload();
+              } catch (e) { setErr(String(e)); } finally { setBusy(false); }
+            }} />
             <table className="grid">
-              <thead><tr><th>Label</th><th>Uses</th><th>Expires</th></tr></thead>
+              <thead><tr><th>Label</th><th>Uses</th><th>Expires</th><th></th></tr></thead>
               <tbody>
                 {tokens.map((t) => (
-                  <tr key={t.label}><td>{t.label}</td><td>{t.uses_left}</td><td className="muted">{fmtTs(t.expires_at)}</td></tr>
+                  <tr key={t.id}>
+                    <td>{t.label}</td><td>{t.uses_left}</td><td className="muted">{fmtTs(t.expires_at)}</td>
+                    <td>
+                      {!t.revoked ? (
+                        <button type="button" className="secondary" disabled={busy} onClick={async () => {
+                          setBusy(true);
+                          try { await api(`/api/agent-enrollment-tokens/${t.id}/revoke`, { method: "POST" }); reload(); }
+                          catch (e) { setErr(String(e)); } finally { setBusy(false); }
+                        }}>Revoke</button>
+                      ) : <span className="muted">revoked</span>}
+                    </td>
+                  </tr>
                 ))}
               </tbody>
             </table>
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function motionRow({ label, onLabel, busy, onCreate }: { label: string; onLabel: (s: string) => void; busy: boolean; onCreate: () => void }) {
+  return (
+    <div style={{ display: "flex", gap: "0.5rem", marginBottom: "0.75rem", flexWrap: "wrap" }}>
+      <input value={label} onChange={(e) => onLabel(e.target.value)} placeholder="Token label" aria-label="Enrollment token label" />
+      <button type="button" disabled={busy || !label.trim()} onClick={onCreate}>Create token</button>
     </div>
   );
 }

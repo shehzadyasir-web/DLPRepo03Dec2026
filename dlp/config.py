@@ -142,7 +142,10 @@ class Settings:
         s.log_format = e.get("DLP_LOG_FORMAT", "json" if s.production else "text")
         s.require_mfa = e.get("DLP_REQUIRE_MFA", "1") != "0"
         s.local_accounts = e.get("DLP_LOCAL_ACCOUNTS", "1") != "0"
-        s.allow_static_human_tokens = e.get("DLP_ALLOW_STATIC_HUMAN_TOKENS", "0" if s.production else "1") == "1"
+        if s.dev_mode:
+            s.allow_static_human_tokens = e.get("DLP_ALLOW_STATIC_HUMAN_TOKENS", "1") == "1"
+        else:
+            s.allow_static_human_tokens = False
         s.step_up_seconds = int(e.get("DLP_STEP_UP_SECONDS", "900"))
         s.session_idle_minutes = int(e.get("DLP_SESSION_IDLE_MINUTES", "15"))
         s.agent_require_enrollment = e.get("DLP_AGENT_REQUIRE_ENROLLMENT", "1" if s.env == "production" else "0") == "1"
@@ -168,6 +171,8 @@ class Settings:
                                   if x.strip()),
                 mfa_acr=frozenset(x.strip() for x in e.get("DLP_OIDC_MFA_ACR", "").split(",") if x.strip()),
                 acr_values=e.get("DLP_OIDC_ACR_VALUES") or None)
+        if s.production and e.get("DLP_ALLOW_STATIC_HUMAN_TOKENS") == "1":
+            raise ConfigError("DLP_ALLOW_STATIC_HUMAN_TOKENS=1 is not allowed in production (it bypasses MFA)")
         s.validate()
         return s
 

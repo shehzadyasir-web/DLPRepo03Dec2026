@@ -214,6 +214,7 @@ class Rule:
     channels: list[Channel]
     identifiers: list[str] = field(default_factory=list)
     min_matches: int = 1
+    file_extensions: list[str] = field(default_factory=list)
     event_types: list[str] = field(default_factory=list)
     not_event_types: list[str] = field(default_factory=list)   # e.g. leave AI prompts to a coaching rule
     visibility: Visibility | None = None
@@ -313,8 +314,16 @@ class Policy:
             elif "fingerprints" in spec:
                 data = json.loads((base_dir / spec["fingerprints"]).read_text())
                 idents[iid] = Identifier(iid, "fingerprint", hashes=set(data["sha256"]), spec={"sha256": sorted(data["sha256"])})
+            elif "pattern" in spec:
+                base = D.make_pattern_detector(str(spec["pattern"]))
+                detect = base
+                if str(spec.get("validator") or "").lower() == "luhn":
+                    def detect(text: str, _b=base) -> list[str]:
+                        return [h for h in _b(text) if D.luhn_ok("".join(c for c in h if c.isdigit()))]
+                idents[iid] = Identifier(iid, "pattern", detect, spec={"pattern": str(spec["pattern"]),
+                                                                      "validator": spec.get("validator")})
             else:
-                raise PolicyError(f"identifier {iid}: needs detector|keywords|exact_match|labels|fingerprints")
+                raise PolicyError(f"identifier {iid}: needs detector|keywords|exact_match|labels|fingerprints|pattern")
 
         rules, seen = [], set()
         for r in raw.get("rules") or []:
@@ -331,6 +340,7 @@ class Policy:
                     id=rid, name=r["name"], severity=Severity(r["severity"]), action=Action(r["action"]),
                     channels=[Channel(c) for c in r.get("channels", [c.value for c in Channel])],
                     identifiers=when.get("identifiers", []), min_matches=int(when.get("min_matches", 1)),
+                    file_extensions=[str(x).lower().lstrip(".") for x in when.get("file_extensions", [])],
                     event_types=when.get("event_types", []), not_event_types=when.get("not_event_types", []),
                     visibility=Visibility(when["visibility"]) if when.get("visibility") else None,
                     bytes_out_gt=when.get("bytes_out_gt"), scope=Scope.from_dict(r.get("scope")),
@@ -343,7 +353,8 @@ class Policy:
                 if isinstance(e, PolicyError):
                     raise
                 raise PolicyError(f"rule {r.get('id', '?')}: {e}") from e
-            if not (rule.identifiers or rule.event_types or rule.visibility or rule.bytes_out_gt):
+            if not (rule.identifiers or rule.event_types or rule.visibility or rule.bytes_out_gt
+                    or rule.file_extensions):
                 raise PolicyError(f"rule {rid}: 'when' must have at least one condition")
             rules.append(rule)
 
@@ -454,6 +465,10 @@ class Engine:
                 continue
             if rule.bytes_out_gt is not None and ev.bytes_out <= rule.bytes_out_gt:
                 continue
+            if rule.file_extensions:
+                names = [(p.name or "").lower() for p in ev.parts]
+                if not any(any(n.endswith("." + ext) or n.endswith(ext) for ext in rule.file_extensions) for n in names):
+                    continue
             if not rule.scope.matches(ev, pol.org, labels):
                 continue
             rule_findings: list[Finding] = []

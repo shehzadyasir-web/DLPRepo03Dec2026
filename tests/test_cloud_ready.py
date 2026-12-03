@@ -163,7 +163,7 @@ def test_api_with_sso_token(sso_app, idp):
 
 def test_auth_config_csp_hsts_and_proxy(sso_app, idp):
     cfg = sso_app.get("/api/auth/config").json
-    assert cfg["static_tokens"] is True and cfg["oidc"]["token_endpoint"] == idp.issuer + "/token"
+    assert cfg["static_tokens"] is False and cfg["oidc"]["token_endpoint"] == idp.issuer + "/token"
     assert cfg["oidc"]["client_id"] == "dlp-console" and "openid" in cfg["oidc"]["scope"]
     r = sso_app.get("/", headers={"X-Forwarded-For": "198.51.100.7", "X-Forwarded-Proto": "https"})
     assert f"connect-src 'self' {idp.issuer}" in r.headers["Content-Security-Policy"]
@@ -180,7 +180,7 @@ def test_idp_down_at_startup_static_tokens_still_work(db, tmp_path, monkeypatch)
     users = tmp_path / "users.yaml"
     users.write_text(yaml.safe_dump({"users": {"ops": {"roles": ["admin"], "token_sha256": token_hash("tok-ops")}}}))
     s = Settings.from_env({"DLP_OIDC_ISSUER": "http://127.0.0.1:9", "DLP_OIDC_CLIENT_ID": "c",
-                           "DLP_USERS_FILE": str(users), "DLP_DATA_DIR": str(tmp_path / "d")})
+                           "DLP_USERS_FILE": str(users), "DLP_DATA_DIR": str(tmp_path / "d"), "DLP_DEV_MODE": "1"})
     c = appmod.create_app("ignored://", settings=s).test_client()
     assert c.get("/api/auth/config").status_code == 503
     assert c.get("/api/me", headers={"Authorization": "Bearer tok-ops"}).status_code == 200

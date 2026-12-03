@@ -508,7 +508,8 @@ def _endpoint():
 
 def summarize(agents: list[dict]) -> dict[str, Any]:
     act = [a for a in agents if a["status"] == "active"]
-    return {"active": len(act), "stale": sum(1 for a in act if a["stale"]),
+    stale_n = sum(1 for a in act if a["stale"])
+    return {"total": len(agents), "active": len(act), "stale": stale_n, "healthy": len(act) - stale_n,
             "policy_stale": sum(1 for a in act if a["policy_stale"]),
             "shared_token": sum(1 for a in act if a.get("auth_method") != "device_credential"),
             "tampered": sum(1 for a in act if a["tamper_count"]), "retired": len(agents) - len(act)}

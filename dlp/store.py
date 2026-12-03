@@ -872,3 +872,62 @@ class Store:
 
     def gaps(self) -> list[dict]:
         return self.db.execute("SELECT * FROM coverage_gaps ORDER BY id DESC LIMIT 100")
+
+    # ------------------------------------------------------------------ custom rules
+    def list_custom_rules(self) -> list[dict]:
+        return self.db.execute("SELECT * FROM custom_rules ORDER BY id")
+
+    def get_custom_rule(self, rid: str) -> dict | None:
+        rows = self.db.execute("SELECT * FROM custom_rules WHERE id = ?", (rid,))
+        return rows[0] if rows else None
+
+    def upsert_custom_rule(self, rule: dict, actor: str) -> None:
+        with self.db.transaction():
+            self.db.execute(
+                """INSERT INTO custom_rules(id,name,enabled,rule_type,severity,action,channels_json,spec_json,
+                   scope_json,compliance_json,min_matches,updated_at,updated_by)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(id) DO UPDATE SET name=excluded.name, enabled=excluded.enabled,
+                   rule_type=excluded.rule_type, severity=excluded.severity, action=excluded.action,
+                   channels_json=excluded.channels_json, spec_json=excluded.spec_json, scope_json=excluded.scope_json,
+                   compliance_json=excluded.compliance_json, min_matches=excluded.min_matches,
+                   updated_at=excluded.updated_at, updated_by=excluded.updated_by""",
+                (rule["id"], rule["name"], bool(rule.get("enabled", True)), rule["rule_type"], rule["severity"],
+                 rule["action"], json.dumps(rule["channels"]), json.dumps(rule["spec"]),
+                 json.dumps(rule.get("scope") or {}), json.dumps(rule.get("compliance") or []),
+                 int(rule.get("min_matches", 1)), utcnow(), actor))
+
+    def delete_custom_rule(self, rid: str) -> bool:
+        existed = self.get_custom_rule(rid)
+        if not existed:
+            return False
+        with self.db.transaction():
+            self.db.execute("DELETE FROM custom_rules WHERE id = ?", (rid,))
+        return True
+
+    def custom_rule_policy_references(self, rid: str) -> list[dict]:
+        """Policy versions (active or draft) that attach this custom rule via refs or baked rules."""
+        rid = (rid or "").strip().upper()
+        import yaml as _yaml
+        out = []
+        for row in self.db.execute("SELECT version, status, yaml FROM policy_versions WHERE status IN ('active','draft')"):
+            try:
+                raw = _yaml.safe_load(row["yaml"]) or {}
+            except Exception:  # noqa: BLE001
+                continue
+            refs = {str(x).strip().upper() for x in (raw.get("custom_rule_refs") or [])}
+            rule_ids = {str(r.get("id", "")).strip().upper() for r in (raw.get("rules") or [])
+                        if isinstance(r, dict) and r.get("id")}
+            if rid in refs or rid in rule_ids:
+                out.append({"version": row["version"], "status": row["status"]})
+        return out
+
+    def update_draft_yaml(self, version: int, yaml_text: str) -> None:
+        row = self.policy_version(version)
+        if not row or row["status"] != "draft":
+            raise ValueError(f"v{version} is not a draft")
+        self.db.execute("UPDATE policy_versions SET yaml = ? WHERE version = ?", (yaml_text, int(version)))
+
+    def latest_event_by_channel(self) -> dict[str, str]:
+        rows = self.db.execute("SELECT channel, MAX(event_ts) AS ts FROM incidents GROUP BY channel")
+        return {r["channel"]: r["ts"] for r in rows if r.get("ts")}
