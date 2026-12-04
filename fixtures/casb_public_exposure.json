@@ -1,0 +1,20 @@
+[
+  {
+    "provider": "m365",
+    "tenant": "acme.sharepoint.com",
+    "resource": "https://acme.sharepoint.com/sites/finance/Shared%20Docs/payroll.xlsx",
+    "exposure": "anyone",
+    "owner": "alice@acme.example",
+    "labels": ["confidential"],
+    "sample": "employee payroll 4111111111111111"
+  },
+  {
+    "provider": "gworkspace",
+    "tenant": "drive:personal.example",
+    "resource": "gs://personal-bucket/public-list.csv",
+    "exposure": "public",
+    "owner": "bob@acme.example",
+    "labels": [],
+    "sample": "partner list"
+  }
+]

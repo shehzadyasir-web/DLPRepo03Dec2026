@@ -130,6 +130,9 @@ class CloudConnector(Connector):
 
     def _normalize(self, raw: Any) -> list[DlpEvent]:
         if isinstance(raw, str):
+            if raw.strip() == "__casb_scan__":
+                from ..casb_scan import findings_to_events, load_fixture_findings
+                return findings_to_events(load_fixture_findings(self._fixtures_path()))
             if raw.strip() == "__slack_fixtures__":
                 return im_slack.ingest_raw("__fixtures__", self._fixtures_path(), self.directory)
             if raw.strip() == "__teams_fixtures__":

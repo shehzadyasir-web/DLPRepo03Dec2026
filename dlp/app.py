@@ -1246,6 +1246,18 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         from . import uam as uam_mod
         return jsonify(labels=uam_mod.UAM_EVENT_LABELS)
 
+    @app.post("/api/casb/scan")
+    @auth("compliance.read")
+    def casb_scan():
+        from pathlib import Path
+        from .casb_scan import scan_simulated
+
+        pol, _ = svc.policy_service.current()
+        fixtures = Path(svc.fixtures_dir)
+        body_out = scan_simulated(fixtures, pol)
+        store.audit(g.principal.username, "casb.scan", None, mode=body_out["mode"], count=body_out["count"])
+        return jsonify(body_out)
+
     # ------------------------------------------------------------------ admin / simulation controls
     @app.post("/api/admin/connectors/<channel>")
     @auth("connector.manage")
