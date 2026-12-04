@@ -10,7 +10,7 @@
 | Phase | Theme | Delivery |
 |-------|--------|----------|
 | **0** (in flight) | Console restyle, dlpd migration, Overview risk/compliance | PR [#9](https://github.com/shehzadyasir-web/DLPRepo03Dec2026/pull/9), [#10](https://github.com/shehzadyasir-web/DLPRepo03Dec2026/pull/10) |
-| **1** (this doc) | Parity with mid-market DLP table stakes | [#10](https://github.com/shehzadyasir-web/DLPRepo03Dec2026/pull/10) + parity branch → [#12](https://github.com/shehzadyasir-web/DLPRepo03Dec2026/pull/12) → [#14](https://github.com/shehzadyasir-web/DLPRepo03Dec2026/pull/14) → [#13](https://github.com/shehzadyasir-web/DLPRepo03Dec2026/pull/13) + integration branch `cursor/phase1-stack-709a` (items 5–9) |
+| **1** (this doc) | Parity with mid-market DLP table stakes | Stack through `cursor/phase1-stack-709a`; **real enforcement + response + Linux/macOS** on `cursor/phase1-complete-709a` |
 | **2** | Advanced data discovery & CASB | Deferred |
 
 ## Phase 1 themes → PR stack (after #10)
@@ -22,9 +22,9 @@
 | 3–4 | Policy scope + SIEM LEEF | `cursor/phase1-policy-siem-leef-709a` | **PR [#13](https://github.com/shehzadyasir-web/DLPRepo03Dec2026/pull/13)** — scope fields + LEEF (`DLP_SIEM_FORMAT=leef`) |
 | 5 | GenAI / shadow AI | `cursor/phase1-stack-709a` | `sanctioned_ai_domains`, `shadow_ai` label, rule **R-AI-SHADOW** |
 | 6 | UAM event taxonomy | `cursor/phase1-stack-709a` | `dlp/uam.py`, `/api/meta/uam-events`, Incidents **Activity** column |
-| 7 | Automated response hooks | `cursor/phase1-stack-709a` | `DLP_TICKET_WEBHOOK_URL`, `DLP_ISOLATE_WEBHOOK_URL` stubs in `dlp/notify.py` |
+| 7 | Automated response hooks | `cursor/phase1-complete-709a` | Jira/ServiceNow/generic tickets + agent isolate commands (console buttons) |
 | 8 | Agent fleet management | `cursor/phase1-stack-709a` | Agents console: device group filter, ring controls (`POST /api/agents/<id>/ring`) |
-| 9 | Linux agent CI parity | `cursor/phase1-stack-709a` | `docs/LINUX-AGENT-CI.md` (local/CI command parity) |
+| 9 | Linux / macOS agent | `cursor/phase1-complete-709a` | Go builds, packaging, CI jobs `agent-linux-build` / `agent-darwin-build` |
 | 4b | Audit JSON export | `cursor/phase1-stack-709a` | `GET /api/audit/export.json` for compliance packs |
 
 All items ship on the integration branch; **do not merge** until owner sign-off on the stack.

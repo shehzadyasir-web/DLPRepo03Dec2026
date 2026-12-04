@@ -1,0 +1,161 @@
+// Package enforce evaluates monitor/enforce decisions from the active policy YAML (management plane).
+package enforce
+
+import (
+	"strings"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+// EventAttrs mirrors ingest attributes used by Phase 1 scope fields.
+type EventAttrs struct {
+	Channel          string            `json:"channel"`
+	EventType        string            `json:"event_type"`
+	DataDirection    string            `json:"data_direction"`
+	DeviceType       string            `json:"device_type"`
+	Protocol         string            `json:"protocol"`
+	EncryptionState  string            `json:"encryption_state"`
+	Attributes       map[string]string `json:"attributes"`
+}
+
+type scope struct {
+	DataDirections   []string `yaml:"data_directions"`
+	DeviceTypes      []string `yaml:"device_types"`
+	Protocols        []string `yaml:"protocols"`
+	EncryptionStates []string `yaml:"encryption_states"`
+	EventTypes       []string `yaml:"event_types"`
+}
+
+type rule struct {
+	ID       string `yaml:"id"`
+	Enabled  bool   `yaml:"enabled"`
+	Action   string `yaml:"action"`
+	Channels []string `yaml:"channels"`
+	Scope    scope  `yaml:"scope"`
+}
+
+type policyDoc struct {
+	Rules []rule `yaml:"rules"`
+}
+
+// Decide returns the strongest action among enabled rules whose scope matches (simplified Phase 1 evaluator).
+func Decide(policyYAML []byte, ev EventAttrs) (action string, ruleIDs []string) {
+	var doc policyDoc
+	if err := yaml.Unmarshal(policyYAML, &doc); err != nil {
+		return "allow", nil
+	}
+	rank := map[string]int{"allow": 0, "alert": 1, "warn": 2, "justify": 3, "block_override": 4, "quarantine": 5, "block": 6}
+	best := "allow"
+	attrs := ev.Attributes
+	if attrs == nil {
+		attrs = map[string]string{}
+	}
+	ddir := first(ev.DataDirection, attrs["data_direction"])
+	dtyp := first(ev.DeviceType, attrs["device_type"])
+	prot := first(ev.Protocol, attrs["protocol"])
+	enc := first(ev.EncryptionState, attrs["encryption_state"])
+	for _, r := range doc.Rules {
+		if !r.Enabled || !channelOK(r.Channels, ev.Channel) {
+			continue
+		}
+		if len(r.Scope.EventTypes) > 0 && !contains(r.Scope.EventTypes, ev.EventType) {
+			continue
+		}
+		if !listOK(r.Scope.DataDirections, ddir) || !listOK(r.Scope.DeviceTypes, dtyp) ||
+			!listOK(r.Scope.Protocols, prot) || !listOK(r.Scope.EncryptionStates, enc) {
+			continue
+		}
+		ruleIDs = append(ruleIDs, r.ID)
+		if rank[r.Action] > rank[best] {
+			best = r.Action
+		}
+	}
+	return best, ruleIDs
+}
+
+func channelOK(chs []string, ch string) bool {
+	if len(chs) == 0 {
+		return true
+	}
+	for _, c := range chs {
+		if strings.EqualFold(c, ch) {
+			return true
+		}
+	}
+	return false
+}
+
+func listOK(list []string, v string) bool {
+	if len(list) == 0 {
+		return true
+	}
+	v = strings.ToLower(strings.TrimSpace(v))
+	if v == "" {
+		return false
+	}
+	for _, x := range list {
+		if strings.EqualFold(x, v) {
+			return true
+		}
+	}
+	return false
+}
+
+func contains(list []string, v string) bool {
+	for _, x := range list {
+		if strings.EqualFold(x, v) {
+			return true
+		}
+	}
+	return false
+}
+
+func first(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// Enrich sets default scope attrs per channel (matches dlp/event_scope.py).
+func Enrich(ev *EventAttrs) {
+	switch ev.EventType {
+	case "file_copy":
+		set(&ev.DeviceType, "usb_mass_storage")
+		set(&ev.Protocol, "usb")
+		set(&ev.DataDirection, "outbound")
+	case "browser_upload", "browser_paste", "browser_form", "ai_prompt":
+		set(&ev.Protocol, "https")
+		set(&ev.DeviceType, "browser")
+		set(&ev.DataDirection, "outbound")
+	case "clipboard_copy", "rdp_clipboard":
+		set(&ev.Protocol, "clipboard")
+		set(&ev.DeviceType, "desktop")
+		set(&ev.DataDirection, "internal")
+	case "print_job":
+		set(&ev.Protocol, "print")
+		set(&ev.DeviceType, "printer")
+		set(&ev.DataDirection, "outbound")
+	case "cloud_sync_copy":
+		set(&ev.Protocol, "https")
+		set(&ev.DeviceType, "sync_client")
+		set(&ev.DataDirection, "outbound")
+	}
+	if ev.Channel == "email" {
+		set(&ev.Protocol, "smtp")
+		set(&ev.DeviceType, "mail_gateway")
+	}
+	if ev.EncryptionState == "" {
+		ev.EncryptionState = "unknown"
+	}
+	_ = time.Now() // reserved for time_windows in a later pass
+}
+
+func set(dst *string, v string) {
+	if *dst == "" {
+		*dst = v
+	}
+}

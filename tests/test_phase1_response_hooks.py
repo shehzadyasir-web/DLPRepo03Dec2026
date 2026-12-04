@@ -24,7 +24,7 @@ def test_ticket_webhook_on_high():
     })
     n.flush(2)
     assert calls and calls[0][0] == "https://example.test/ticket"
-    assert json.loads(json.dumps(calls[0][1]))["type"] == "dlp_ticket_stub"
+    assert json.loads(json.dumps(calls[0][1]))["type"] == "dlp_ticket"
 
 
 def test_isolate_webhook_on_critical_block():

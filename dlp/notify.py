@@ -398,8 +398,13 @@ class Notifier:
             self._post(self.webhook, payload)
         elif kind == "email":
             self._send_mail(payload)
-        elif kind == "ticket_webhook" and self.ticket_webhook:
-            self._post(self.ticket_webhook, {"type": "dlp_ticket_stub", **payload})
+        elif kind == "ticket_webhook":
+            from .response_actions import TicketService
+            ts = TicketService()
+            if ts.enabled:
+                ts.create(payload, "notifier")
+            elif self.ticket_webhook:
+                self._post(self.ticket_webhook, {"type": "dlp_ticket", **payload})
         elif kind == "isolate_webhook" and self.isolate_webhook:
             self._post(self.isolate_webhook, {"type": "dlp_isolate_stub", **payload})
 

@@ -284,6 +284,7 @@ func (h *nativeHost) inspect(req nmRequest) nmResponse {
 		return nmResponse{ID: req.ID, Error: "unknown kind"}
 	}
 	ev := LocalEvent{Type: kind, Destination: host, User: h.user, Groups: userGroups()}
+	enrichScopeAttrs(&ev)
 	evRec := map[string]any{"type": kind, "destination": host, "url": truncate(req.URL, 300), "user": h.user,
 		"ts": time.Now().UTC().Format(time.RFC3339), "app": "browser", "agent_policy_version": fmt.Sprint(b.PolicyVersion)}
 	if clip {

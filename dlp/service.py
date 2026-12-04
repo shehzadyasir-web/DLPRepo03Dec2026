@@ -198,7 +198,11 @@ class DlpService:
         res = {"status": "ok", "events": len(events), "incidents": [], "duplicates": 0, "allowed": 0,
                "decisions": []}
         pilots = self.pilot_policies() if channel == Channel.ENDPOINT else {}
+        pol, _ = self.policy_service.current()
         for ev in events:
+            if pol is not None:
+                from .event_scope import enrich_event
+                enrich_event(ev, pol.org.is_internal)
             if ev.event_type == "inspection_missed":
                 self._record_inspection_miss(ev)
             grp = (ev.attributes or {}).get("device_group")

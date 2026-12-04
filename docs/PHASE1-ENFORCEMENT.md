@@ -24,4 +24,27 @@ SmartDLP maps competitor **allow / monitor / warn / block / quarantine** to this
 | Network / web proxy | ICAP lab / simulated | `network` |
 | Cloud drive sync | Agent user helper + SaaS connectors | `cloud` |
 
+## Phase 1 scope fields (real)
+
+Rules may scope on `data_directions`, `device_types`, `protocols`, `encryption_states`, `time_windows`, and `shadow_ai_only`.  
+The server enriches events in `dlp/event_scope.py` before evaluation; the Windows/Linux/macOS agent bundle includes the same fields and `agent/localpolicy.go` matches them for local enforce decisions (browser, clipboard, USB, print, share, sync).
+
+**dlpd:** `POST /api/enforce/decide` loads the active policy YAML and returns a non-simulated `action` + matching rule ids (`services/dlpd/internal/enforce`). Full ingest and endpoint isolation remain on the Flask server + agent command channel.
+
+## Response actions
+
+| Action | Path |
+|--------|------|
+| ITSM ticket | `POST /api/incidents/<id>/ticket` — generic webhook (`DLP_TICKET_WEBHOOK_URL`), **Jira** (`DLP_TICKET_ADAPTER=jira`, `DLP_JIRA_*`), **ServiceNow** (`DLP_TICKET_ADAPTER=servicenow`, `DLP_SERVICENOW_*`); retries + audit |
+| Endpoint isolate | `POST /api/agents/<id>/isolate` / `unisolate` — command delivered on heartbeat; agent applies WFP/netsh (Windows) or nftables (Linux); allow-only DLP server hosts via `DLP_ISOLATE_ALLOW_HOSTS` / `DLP_PUBLIC_URL` |
+
+Console: **Create ticket** on Incidents; **Isolate network** / **Release isolation** on Agents.
+
+## Linux / macOS agents
+
+| OS | Build | Notes |
+|----|-------|-------|
+| Linux | `agent/linux/build-linux.sh` → `agent/dist/dlp-agent-linux`; `.deb`/`.rpm` via `make-deb.sh` / `make-rpm.sh`; systemd unit in `deploy/agent/linux/` | inotify watch + udev helpers; **Verified (sim)** on CI VM — no physical USB |
+| macOS | `agent/darwin/build-darwin.sh` (amd64/arm64); unsigned `.pkg` via `build-pkg.sh` | FSEvents path uses polling when cross-compiled; **not Verified** without Apple signing entitlements |
+
 Enabling **enforce** mode per channel still requires the operations test → two-person approval flow (`docs/OPERATIONS.md`).

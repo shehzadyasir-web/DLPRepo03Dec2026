@@ -40,6 +40,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/policy/versions", s.handlePolicyVersions)
 	mux.HandleFunc("GET /api/policy/versions/{ver}", s.handlePolicyVersion)
 	mux.HandleFunc("GET /api/policy/custom-rules", s.handleCustomRules)
+	mux.HandleFunc("POST /api/enforce/decide", s.handleEnforceDecide)
 	s.RegisterWrites(mux)
 	if s.accounts != nil {
 		s.accounts.Register(mux)
@@ -102,7 +103,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, map[string]any{
 		"username": p.Username, "roles": p.Roles, "channels": ch, "permissions": perms,
-		"simulated_enforcement": true, "dev_mode": s.dev,
+		"simulated_enforcement": false, "scope_enforcement": true, "dev_mode": s.dev,
 		"auth_method": p.AuthMethod, "mfa": p.MFA, "step_up_seconds": 900,
 	})
 }

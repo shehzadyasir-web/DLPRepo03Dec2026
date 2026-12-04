@@ -33,18 +33,21 @@ PERMS = {
     "compliance.read",        # PCI DSS control status, PAN discovery, evidence pack
     "agent.manage",           # endpoint agent fleet; request an uninstall/stop code
     "agent.approve",          # approve another person's uninstall/stop request (two-person rule)
+    "response.ticket",       # create ITSM ticket from an incident (audited)
+    "response.isolate",      # queue endpoint network isolation / release (audited)
 }
 
 ROLES: dict[str, set[str]] = {
     "viewer": {"incident.read", "report.read"},
     "analyst": {"incident.read", "incident.update", "report.read", "report.export"},
     "investigator": {"incident.read", "incident.update", "evidence.reveal", "evidence.content", "report.read",
-                     "report.export"},
+                     "report.export", "response.ticket", "response.isolate"},
     "policy_author": {"incident.read", "policy.read", "policy.draft", "report.read"},
     "policy_approver": {"incident.read", "policy.read", "policy.approve", "report.read"},
     "auditor": {"incident.read", "policy.read", "audit.read", "report.read", "report.export", "compliance.read"},
     "admin": {"incident.read", "policy.read", "audit.read", "retention.purge", "connector.manage", "report.read",
-              "report.export", "user.manage", "compliance.read", "agent.manage", "agent.approve"},
+              "report.export", "user.manage", "compliance.read", "agent.manage", "agent.approve",
+              "response.ticket", "response.isolate"},
     "ingest_service": {"ingest"},
     "user_admin": {"user.manage", "agent.manage", "agent.approve"},
 }

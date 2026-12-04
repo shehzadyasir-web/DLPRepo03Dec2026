@@ -65,6 +65,19 @@ export default function AgentsPage() {
     [data, groupFilter],
   );
 
+  const isolate = async (aid: string, unisolate: boolean) => {
+    const reason = window.prompt(unisolate ? "Reason to release isolation (min 10 chars):" : "Reason to isolate host (min 10 chars):");
+    if (!reason || reason.trim().length < 10) return;
+    setErr("");
+    try {
+      const path = `/api/agents/${encodeURIComponent(aid)}/${unisolate ? "unisolate" : "isolate"}`;
+      await api(path, { method: "POST", body: JSON.stringify({ reason: reason.trim() }) });
+      reload();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "isolate command failed");
+    }
+  };
+
   const setRing = async (aid: string, ring: string) => {
     setErr("");
     try {
@@ -167,6 +180,10 @@ export default function AgentsPage() {
             {recent.map((i) => <li key={i.id}><code>{i.id}</code> · {i.severity} · {relativeTime(i.created_at)}</li>)}
             {recent.length === 0 ? <li className="muted">No incidents for this host in the current window.</li> : null}
           </ul>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 16 }}>
+            <button type="button" disabled={selected.status !== "active"} onClick={() => isolate(selected.agent_id, false)}>Isolate network</button>
+            <button type="button" className="secondary" onClick={() => isolate(selected.agent_id, true)}>Release isolation</button>
+          </div>
           <p className="muted" style={{ marginTop: 16 }}>Enrollment tokens and release promotion remain on the fleet admin API.</p>
         </aside>
       )}

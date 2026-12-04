@@ -74,6 +74,7 @@ def _norm_me(body: dict) -> dict:
         "roles": sorted(body["roles"]),
         "permissions": sorted(body.get("permissions") or []),
         "simulated_enforcement": body.get("simulated_enforcement"),
+        "scope_enforcement": body.get("scope_enforcement"),
         "dev_mode": body.get("dev_mode"),
     }
 

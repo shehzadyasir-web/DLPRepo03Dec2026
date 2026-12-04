@@ -95,6 +95,7 @@ type Agent struct {
 	removing atomic.Bool
 
 	helperWarned int
+	commandAcks  []commandAck
 	seen         map[string]time.Time // user-session component -> last heartbeat (inbox "component_seen")
 	consoleUser  string               // who was signed in at the last check, and since when (grace period)
 	consoleSince time.Time
@@ -173,6 +174,12 @@ func (a *Agent) Run() {
 		}
 	}
 	a.refreshUserSessionComponents()
+	watchers := startPlatformWatchers(a)
+	defer func() {
+		for _, w := range watchers {
+			w.Stop()
+		}
+	}()
 	a.runReportingLoop()
 }
 
@@ -274,6 +281,9 @@ func (a *Agent) heartbeat() {
 	body["tamper"] = append(retained, a.tamper[:n]...)
 	through := a.tamperBase + int64(n)
 	a.mu.Unlock()
+	if acks := a.takeCommandAcks(); len(acks) > 0 {
+		body["command_acks"] = acks
+	}
 	sc, err := a.client.Heartbeat(a.ctx, body)
 	if err != nil {
 		a.log.Printf("heartbeat failed: %v", err)
@@ -302,6 +312,7 @@ func (a *Agent) heartbeat() {
 		}
 	}
 	a.markUpdateHealthy()
+	a.applyCommands(sc.Commands)
 	a.srv.Store(sc)
 	b, _ := json.Marshal(sc)
 	_ = os.WriteFile(filepath.Join(a.dir, "server.json"), b, 0o600)
@@ -1033,6 +1044,7 @@ func localEventFrom(ev map[string]any, drv Drive) LocalEvent {
 	} else {
 		le.Destination = drv.Destination
 	}
+	enrichScopeAttrs(&le)
 	return le
 }
 

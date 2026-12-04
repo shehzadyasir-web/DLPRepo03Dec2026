@@ -42,6 +42,11 @@ type BundleRule struct {
 		ExcludeGroups         []string `json:"exclude_groups"`
 		Classifications       []string `json:"classifications"`
 		Devices               []string `json:"devices"`
+		DataDirections        []string `json:"data_directions"`
+		DeviceTypes           []string `json:"device_types"`
+		Protocols             []string `json:"protocols"`
+		EncryptionStates      []string `json:"encryption_states"`
+		ShadowAIOnly          bool     `json:"shadow_ai_only"`
 	} `json:"scope"`
 }
 
@@ -193,6 +198,10 @@ type LocalEvent struct {
 	Device      *Device
 	User        string
 	Groups      []string
+	DataDirection     string
+	DeviceType        string
+	Protocol          string
+	EncryptionState   string
 }
 
 type LocalMatch struct {
@@ -213,6 +222,43 @@ type LocalDecision struct {
 }
 
 var actionRank = map[string]int{"allow": 0, "alert": 1, "warn": 2, "justify": 3, "block_override": 4, "quarantine": 5, "block": 6}
+
+// enrichScopeAttrs sets policy scope attributes for local evaluation (mirrors dlp/event_scope.py).
+func enrichScopeAttrs(ev *LocalEvent) {
+	switch ev.Type {
+	case "file_copy":
+		ev.DeviceType = "usb_mass_storage"
+		ev.Protocol = "usb"
+		ev.DataDirection = "outbound"
+	case "browser_upload", "browser_paste", "browser_form", "ai_prompt":
+		ev.Protocol = "https"
+		ev.DeviceType = "browser"
+		ev.DataDirection = "outbound"
+	case "clipboard_copy", "rdp_clipboard":
+		ev.Protocol = "clipboard"
+		ev.DeviceType = "desktop"
+		ev.DataDirection = "internal"
+	case "print_job":
+		ev.Protocol = "print"
+		ev.DeviceType = "printer"
+		ev.DataDirection = "outbound"
+	case "network_share_copy":
+		ev.Protocol = "smb"
+		ev.DeviceType = "server"
+		ev.DataDirection = "outbound"
+	case "cloud_sync_copy":
+		ev.Protocol = "https"
+		ev.DeviceType = "sync_client"
+		ev.DataDirection = "outbound"
+	}
+	if ev.EncryptionState == "" {
+		if ev.Encrypted {
+			ev.EncryptionState = "encrypted"
+		} else if ev.Text != nil || ev.SHA256 != "" {
+			ev.EncryptionState = "unencrypted"
+		}
+	}
+}
 
 func (b *Bundle) detectors() map[string]func(string) []string {
 	b.compile.Do(func() {
@@ -440,6 +486,40 @@ func (b *Bundle) Evaluate(ev LocalEvent) LocalDecision {
 		}
 		if sc.OutsideCDE && ev.Device != nil && globAny(ev.Device.ID(), b.CDEDevicePatterns) {
 			continue
+		}
+		if sc.ShadowAIOnly && !containsFold(ev.Labels, "shadow_ai") {
+			continue
+		}
+		if len(sc.DataDirections) > 0 {
+			d := strings.ToLower(strings.TrimSpace(ev.DataDirection))
+			if d != "" && !containsFold(sc.DataDirections, d) {
+				continue
+			}
+		}
+		if len(sc.DeviceTypes) > 0 {
+			dt := strings.ToLower(strings.TrimSpace(ev.DeviceType))
+			if dt != "" && !containsFold(sc.DeviceTypes, dt) {
+				continue
+			}
+		}
+		if len(sc.Protocols) > 0 {
+			p := strings.ToLower(strings.TrimSpace(ev.Protocol))
+			if p != "" && !containsFold(sc.Protocols, p) {
+				continue
+			}
+		}
+		if len(sc.EncryptionStates) > 0 {
+			enc := strings.ToLower(strings.TrimSpace(ev.EncryptionState))
+			if enc == "" {
+				if ev.Encrypted {
+					enc = "encrypted"
+				} else {
+					enc = "unencrypted"
+				}
+			}
+			if !containsFold(sc.EncryptionStates, enc) {
+				continue
+			}
 		}
 		dec.Rules = append(dec.Rules, LocalMatch{r.ID, r.Name, r.Severity, r.Action, count})
 		if actionRank[r.Action] > actionRank[dec.Action] {

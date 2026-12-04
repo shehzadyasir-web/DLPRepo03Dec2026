@@ -28,6 +28,7 @@ from .device_tls import check_request
 from .models import Channel
 from .notify import Notifier
 from .agents import AgentService, summarize as agent_summary
+from .response_actions import TicketService
 from .pci import PciCompliance, run_maintenance
 from . import pdpa, rmit
 from .policy import PolicyError
@@ -114,6 +115,7 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     data_dir = cfg.data_dir
     pci = PciCompliance(store, svc, cfg, accounts, directory)
     agents = AgentService(store, cfg.data_dir, cfg.production, svc.policy_service)
+    tickets = TicketService()
     authn.device = agents.authenticate_device
     agents.pilot_lookup = svc.pilot_policy_for          # pilot policies per device group
     # SIEM / webhook / e-mail alerts (dlp/notify.py); off unless configured by environment variables
@@ -122,7 +124,7 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         svc.notifier = notify
         store.on_audit = notify.audit
     app.config.update(SVC=svc, STORE=store, DIRECTORY=directory, DEV=dev, DB=db, SETTINGS=cfg, AUTHN=authn,
-                      ACCOUNTS=accounts, PCI=pci, AGENTS=agents, NOTIFIER=notify)
+                      ACCOUNTS=accounts, PCI=pci, AGENTS=agents, NOTIFIER=notify, TICKETS=tickets)
     # PCI DSS 10.2.1.6: start of the audit-logging subsystem is itself logged
     store.audit("system", "system.start", None, production=cfg.production, require_mfa=cfg.require_mfa,
                 idle_minutes=cfg.session_idle_minutes, policy_version=(store.active_policy() or {}).get("version"))
@@ -452,7 +454,7 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     def me():
         p = g.principal
         return jsonify(username=p.username, roles=p.roles, channels=p.channels or [c.value for c in Channel],
-                       permissions=sorted(p.perms), simulated_enforcement=True, dev_mode=dev,
+                       permissions=sorted(p.perms), simulated_enforcement=False, scope_enforcement=True, dev_mode=dev,
                        auth_method=p.auth_method, mfa=p.auth_method in ("local-mfa", "sso"),
                        step_up_seconds=cfg.step_up_seconds)
 
@@ -509,6 +511,24 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         b = body()
         store.set_checklist(iid, int(b.get("index", -1)), bool(b.get("done")), b.get("note"), g.principal.username)
         return jsonify(store.get(iid))
+
+    @app.post("/api/incidents/<iid>/ticket")
+    @auth("response.ticket", step_up=True)
+    def incident_ticket(iid):
+        if not visible(store.get(iid)):
+            return deny(404, "not found")
+        if not tickets.enabled:
+            return jsonify(error="ticket adapter not configured (set DLP_TICKET_* / DLP_JIRA_* / DLP_SERVICENOW_*)"), 503
+        b = body()
+        reason = str(b.get("reason") or "").strip()
+        if len(reason) < 10:
+            raise ValueError("reason / ticket reference required (at least 10 characters)")
+        inc = store.get(iid)
+        result = tickets.create(inc, g.principal.username)
+        store.audit(g.principal.username, "response.ticket", iid, adapter=tickets.mode, result=result)
+        out = store.get(iid)
+        out["ticket_response"] = result
+        return jsonify(out)
 
     @app.post("/api/incidents/<iid>/comments")
     @auth("incident.update")
@@ -968,6 +988,32 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     def enrollment_token_revoke(tid):
         agents.revoke_enrollment_token(tid, g.principal.username)
         return jsonify(status="revoked")
+
+    @app.post("/api/agents/<aid>/isolate")
+    @auth("response.isolate", step_up=True)
+    def agent_isolate(aid):
+        b = body()
+        reason = str(b.get("reason") or "").strip()
+        if len(reason) < 10:
+            raise ValueError("reason required (at least 10 characters)")
+        row = store.db.execute("SELECT agent_id, status FROM agents WHERE agent_id = ?", (aid,))
+        if not row or row[0]["status"] != "active":
+            return deny(404, "agent not found or not active")
+        cmd = agents.queue_isolate(aid, g.principal.username, incident_id=b.get("incident_id"), reason=reason)
+        return jsonify(status="queued", command=cmd)
+
+    @app.post("/api/agents/<aid>/unisolate")
+    @auth("response.isolate", step_up=True)
+    def agent_unisolate(aid):
+        b = body()
+        reason = str(b.get("reason") or "").strip()
+        if len(reason) < 10:
+            raise ValueError("reason required (at least 10 characters)")
+        row = store.db.execute("SELECT agent_id FROM agents WHERE agent_id = ?", (aid,))
+        if not row:
+            return deny(404, "agent not found")
+        cmd = agents.queue_isolate(aid, g.principal.username, unisolate=True, reason=reason)
+        return jsonify(status="queued", command=cmd)
 
     @app.post("/api/agents/<aid>/revoke")
     @auth("agent.manage", step_up=True)

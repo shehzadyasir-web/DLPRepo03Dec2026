@@ -312,6 +312,19 @@ CREATE TABLE IF NOT EXISTS notify_outbox (
 );
 CREATE INDEX IF NOT EXISTS ix_notify_outbox_poll ON notify_outbox (status, next_attempt_at);
 
+CREATE TABLE IF NOT EXISTS agent_commands (
+  id BIGSERIAL PRIMARY KEY,
+  agent_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  payload_json TEXT NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at TIMESTAMPTZ NOT NULL,
+  created_by TEXT NOT NULL,
+  applied_at TIMESTAMPTZ,
+  server_allow_hosts TEXT NOT NULL DEFAULT '[]'
+);
+CREATE INDEX IF NOT EXISTS ix_agent_commands_pending ON agent_commands (agent_id, status, id);
+
 CREATE TABLE IF NOT EXISTS custom_rules (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,

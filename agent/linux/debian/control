@@ -1,0 +1,6 @@
+Package: dlp-agent
+Architecture: amd64
+Depends: systemd
+Maintainer: DLP Ops <dlp-ops@example.com>
+Description: DLP endpoint agent (Linux)
+ DLP endpoint agent: removable media monitoring, server heartbeat, optional nftables isolation.

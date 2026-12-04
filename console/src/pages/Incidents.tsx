@@ -167,6 +167,7 @@ export default function IncidentsPage() {
               onStatus={(st, res) => postAction(`/api/incidents/${selected.id}/status`, { status: st, resolution: res })}
               onComment={(b) => postAction(`/api/incidents/${selected.id}/comments`, { body: b })}
               onFalsePositive={() => postAction(`/api/incidents/${selected.id}/status`, { status: "false_positive", resolution: "Marked false positive from console" })}
+              onTicket={(reason) => postAction(`/api/incidents/${encodeURIComponent(selected.id)}/ticket`, { reason })}
             />
           </aside>
         )}
@@ -175,7 +176,7 @@ export default function IncidentsPage() {
   );
 }
 
-function DrawerBody({ selected, tab, setTab, lineage, busy, onClose, onAssign, onStatus, onComment, onFalsePositive }: {
+function DrawerBody({ selected, tab, setTab, lineage, busy, onClose, onAssign, onStatus, onComment, onFalsePositive, onTicket }: {
   selected: IncidentDetail;
   tab: "summary" | "findings" | "device";
   setTab: (t: "summary" | "findings" | "device") => void;
@@ -186,6 +187,7 @@ function DrawerBody({ selected, tab, setTab, lineage, busy, onClose, onAssign, o
   onStatus: (s: string, r?: string) => void;
   onComment: (b: string) => void;
   onFalsePositive: () => void;
+  onTicket: (reason: string) => void;
 }) {
   const [assignee, setAssignee] = useState("");
   const [status, setStatus] = useState(selected.status);
@@ -257,7 +259,8 @@ function DrawerBody({ selected, tab, setTab, lineage, busy, onClose, onAssign, o
       )}
       <motionActions busy={busy} assignee={assignee} setAssignee={setAssignee} status={status} setStatus={setStatus}
         resolution={resolution} setResolution={setResolution} comment={comment} setComment={setComment}
-        onAssign={onAssign} onStatus={onStatus} onComment={onComment} onFalsePositive={onFalsePositive} />
+        onAssign={onAssign} onStatus={onStatus} onComment={onComment} onFalsePositive={onFalsePositive}
+        onTicket={onTicket} incidentId={selected.id} />
     </>
   );
 }
@@ -276,9 +279,11 @@ function motionActions(props: {
   onStatus: (s: string, r?: string) => void;
   onComment: (b: string) => void;
   onFalsePositive: () => void;
+  onTicket: (reason: string) => void;
+  incidentId: string;
 }) {
   const { busy, assignee, setAssignee, status, setStatus, resolution, setResolution, comment, setComment,
-    onAssign, onStatus, onComment, onFalsePositive } = props;
+    onAssign, onStatus, onComment, onFalsePositive, onTicket, incidentId } = props;
   return (
     <div className="card" style={{ marginTop: 16 }}>
       <h3 className="card-title">Actions</h3>
@@ -286,6 +291,10 @@ function motionActions(props: {
         <input value={assignee} onChange={(e) => setAssignee(e.target.value)} placeholder="Assignee" />
         <button type="button" disabled={busy || !assignee.trim()} onClick={() => onAssign(assignee.trim())}>Assign</button>
         <button type="button" className="secondary" disabled={busy} onClick={onFalsePositive}>Mark false positive</button>
+        <button type="button" className="secondary" disabled={busy} onClick={() => {
+          const reason = window.prompt("ITSM ticket reason / reference (min 10 chars):");
+          if (reason && reason.trim().length >= 10) onTicket(reason.trim());
+        }}>Create ticket</button>
       </div>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
         <select value={status} onChange={(e) => setStatus(e.target.value)}>

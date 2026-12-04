@@ -94,6 +94,48 @@ jobs:
           GOOS=windows GOARCH=386 go vet ./...
           go test ./...
 
+  agent-linux-build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agent/go.mod
+      - name: Build Linux agent binary
+        working-directory: agent/linux
+        run: |
+          chmod +x build-linux.sh
+          VERSION=ci-${{ github.run_number }} ./build-linux.sh
+      - name: Go tests (GOOS=linux)
+        working-directory: agent
+        run: GOOS=linux GOARCH=amd64 go test ./...
+      - name: udev parser tests
+        working-directory: agent/linux
+        run: go test ./...
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-linux
+          path: agent/dist/dlp-agent-linux
+
+  agent-darwin-build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agent/go.mod
+      - name: Cross-compile macOS agents
+        working-directory: agent/darwin
+        run: |
+          chmod +x build-darwin.sh
+          VERSION=ci-${{ github.run_number }} ./build-darwin.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-darwin
+          path: |
+            agent/dist/dlp-agent-darwin-amd64
+            agent/dist/dlp-agent-darwin-arm64
+
   agent-windows:
     runs-on: windows-2022
     steps:

@@ -9,7 +9,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -229,11 +228,6 @@ func sessionLock(name string) (release func(), ok bool) {
 	}
 	_ = f.Close()
 	return func() { _ = os.Remove(p) }, true
-}
-
-// watchChanges: change notifications are Windows-only here; the simulation layer polls (watchDrive).
-func watchChanges(stop <-chan struct{}, root string, out chan<- string) error {
-	return errors.New("change notifications not available")
 }
 
 func removedDir() string {

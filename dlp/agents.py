@@ -246,7 +246,10 @@ class FleetMixin:
                                     "exclude_destinations": sc.exclude_destinations, "users": sc.users,
                                     "exclude_users": sc.exclude_users, "groups": sc.groups,
                                     "classifications": sc.classifications, "devices": sc.devices,
-                                    "exclude_groups": sc.exclude_groups}})
+                                    "exclude_groups": sc.exclude_groups,
+                                    "data_directions": list(sc.data_directions), "device_types": list(sc.device_types),
+                                    "protocols": list(sc.protocols), "encryption_states": list(sc.encryption_states),
+                                    "time_windows": list(sc.time_windows), "shadow_ai_only": sc.shadow_ai_only}})
         idents = {i: {"kind": pol.identifiers[i].kind, **pol.identifiers[i].spec,
                       "allow_values": sorted(pol.identifiers[i].allow_values)} for i in sorted(used) if i in pol.identifiers}
         ep = pol.channels[_endpoint()]
@@ -290,6 +293,8 @@ class AgentService(FleetMixin, ReleaseMixin):
         self._data_dir, self._production = data_dir, production
         self._key: Ed25519PrivateKey | None = None
         self.policy_service = policy_service
+        from .agent_commands import AgentCommandService
+        self.commands = AgentCommandService(store)
         self._tamper_seen: dict[tuple, list] = {}   # (agent, kind, detail) -> [window start, repeats since entry]
         self.pilot_lookup = None   # callable(device_group) -> pilot Policy | None (DlpService.pilot_policy_for)
 
@@ -381,7 +386,39 @@ class AgentService(FleetMixin, ReleaseMixin):
         row = self.db.execute("SELECT update_ring FROM agents WHERE agent_id = ?", (aid,))
         offer = self.update_for({"update_ring": row[0]["update_ring"] if row else "broad"})
         cfg["update_serial"] = offer["serial"] if offer else 0
+        for ack in (b.get("command_acks") or [])[:20]:
+            if not isinstance(ack, dict):
+                continue
+            try:
+                self.commands.acknowledge(aid, int(ack.get("id")), str(ack.get("status", "")), ack.get("detail"))
+            except (TypeError, ValueError):
+                continue
+        cfg["commands"] = self.commands.pending_for(aid)
         return cfg
+
+    def queue_isolate(self, agent_id: str, actor: str, *, unisolate: bool = False, incident_id: str | None = None,
+                      reason: str = "") -> dict:
+        kind = "unisolate" if unisolate else "isolate"
+        payload = {"reason": reason}
+        if incident_id:
+            payload["incident_id"] = incident_id
+        return self.commands.queue(agent_id, kind, actor, payload, server_hosts=self._isolate_allow_hosts())
+
+    @staticmethod
+    def _isolate_allow_hosts() -> list[str]:
+        import os
+        from urllib.parse import urlparse
+        out: list[str] = []
+        for h in (os.environ.get("DLP_ISOLATE_ALLOW_HOSTS") or "").split(","):
+            h = h.strip()
+            if h:
+                out.append(h)
+        pub = os.environ.get("DLP_PUBLIC_URL") or os.environ.get("DLP_SERVER_URL") or ""
+        if pub:
+            p = urlparse(pub if "://" in pub else f"https://{pub}")
+            if p.hostname:
+                out.append(p.hostname)
+        return list(dict.fromkeys(out))
 
     def config(self, agent: dict | None = None) -> dict:
         pol = self._policy_for(agent)[0] if self.policy_service else None

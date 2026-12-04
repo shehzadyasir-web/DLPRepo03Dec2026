@@ -18,10 +18,18 @@ import (
 	"time"
 )
 
+type RemoteCommand struct {
+	ID               int64          `json:"id"`
+	Kind             string         `json:"kind"`
+	Payload          map[string]any `json:"payload"`
+	ServerAllowHosts []string       `json:"server_allow_hosts"`
+}
+
 type ServerConfig struct {
 	EndpointMode       string           `json:"endpoint_mode"`
 	FailureMode        string           `json:"failure_mode"`
 	ApprovedDevices    []ApprovedDevice `json:"approved_devices"`
+	Commands           []RemoteCommand  `json:"commands"`
 	HeartbeatSeconds   int              `json:"heartbeat_seconds"`
 	MaxContentBytes    int64            `json:"max_content_bytes"`
 	UninstallPublicKey string           `json:"uninstall_public_key"`
