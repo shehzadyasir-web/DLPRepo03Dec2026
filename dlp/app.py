@@ -681,6 +681,15 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         ident = svc.identity.as_policy_directory() if svc.identity else {}
         return jsonify(ueba.user_profile(store.db, username, ident, g.principal.channels or None))
 
+    @app.get("/api/identities")
+    @auth("incident.read")
+    def identities_directory():
+        from . import ueba
+
+        ident = svc.identity.as_policy_directory() if svc.identity else {}
+        items = ueba.monitored_identities(store.db, ident, g.principal.channels or None)
+        return jsonify(items=items, source="incidents")
+
     def coverage_chips() -> dict:
         """First-class Health chips: fail-open misses, unsigned builds, policy-stale, USB post-write."""
         from .connectors.endpoint import CONTENT_EVENTS
@@ -1328,8 +1337,8 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     def load_fixtures():
         if not dev_only():
             return jsonify(error="not found"), 404
-        from .dev_seed import seed_demo_agents, seed_demo_edm
-        from .fixture_rebase import rebase_corpus_item
+        from .dev_seed import backfill_shadow_copies, seed_demo_agents, seed_demo_edm, seed_demo_policy
+        from .fixture_rebase import align_incident_created_at, rebase_corpus
         from .fixtures import load_corpus
 
         b = body() or {}
@@ -1337,13 +1346,21 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         if rebase is None:
             rebase = os.environ.get("DLP_FIXTURE_REBASE", "1") != "0"
 
+        corpus = load_corpus(svc.fixtures_dir)
+        if rebase:
+            corpus = rebase_corpus(corpus)
         out = {}
-        for ch, raw in load_corpus(svc.fixtures_dir):
-            if rebase:
-                raw = rebase_corpus_item(ch, raw)
+        for ch, raw in corpus:
             r = svc.ingest(ch, raw, SYSTEM)
             out[ch.value] = {k: r.get(k) for k in ("status", "events", "incidents", "duplicates", "allowed",
                                                    "buffered")}
+        if rebase:
+            out["aligned_created_at"] = align_incident_created_at(store)
+        try:
+            out["demo_policy"] = seed_demo_policy(svc, store)
+        except Exception as ex:  # noqa: BLE001
+            out["demo_policy_error"] = str(ex)
+        out["shadow_backfill"] = backfill_shadow_copies(store)
         out["demo_agents"] = seed_demo_agents(agents)
         try:
             out["demo_edm"] = seed_demo_edm(edm, g.principal.username)

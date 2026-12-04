@@ -18,6 +18,17 @@ type UserRow = {
   last_login_at?: string;
 };
 
+type IdentityRow = {
+  user: string;
+  incidents: number;
+  anomaly_score: number;
+  peer_group?: string;
+  groups?: string[];
+  cold_start?: boolean;
+  observed_days?: number;
+  last_event?: string;
+};
+
 type UebaProfile = {
   peer_group?: string;
   baseline_source?: string;
@@ -31,7 +42,9 @@ type UebaProfile = {
 };
 
 export default function UsersPage() {
+  const [tab, setTab] = useState<"console" | "directory">("console");
   const [users, setUsers] = useState<UserRow[]>([]);
+  const [idents, setIdents] = useState<IdentityRow[]>([]);
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
   const [roles, setRoles] = useState<string[]>(["viewer"]);
@@ -50,7 +63,7 @@ export default function UsersPage() {
     }
   }
 
-  async function reload() {
+  async function reloadConsole() {
     setErr("");
     try {
       const r = await api<{ users: UserRow[] }>("/api/admin/users");
@@ -60,7 +73,20 @@ export default function UsersPage() {
     }
   }
 
-  useEffect(() => { reload(); }, []);
+  async function reloadDirectory() {
+    setErr("");
+    try {
+      const r = await api<{ items: IdentityRow[] }>("/api/identities");
+      setIdents(r.items || []);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Failed to load identities");
+    }
+  }
+
+  useEffect(() => {
+    if (tab === "console") reloadConsole();
+    else reloadDirectory();
+  }, [tab]);
 
   async function createUser(e: FormEvent) {
     e.preventDefault();
@@ -76,7 +102,7 @@ export default function UsersPage() {
       });
       setMsg(`Created ${username}. ${res.note || ""}`);
       setUsername("");
-      reload();
+      reloadConsole();
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : "Create failed");
     }
@@ -89,7 +115,7 @@ export default function UsersPage() {
       const res = await api<{ temporary_password?: string }>(`/api/admin/users/${encodeURIComponent(u)}/${act}`, { method: "POST" });
       if (res.temporary_password) setMsg(`Temporary password for ${u} (share out-of-band).`);
       else setMsg(`${act.replace("-", " ")} applied to ${u}.`);
-      reload();
+      reloadConsole();
     } catch (ex) {
       setErr(ex instanceof Error ? ex.message : "Action failed");
     }
@@ -112,55 +138,101 @@ export default function UsersPage() {
 
   return (
     <div>
-      <PageHeader title="Users & MFA" description="Mandatory TOTP for every console session. Admins may reset MFA, not disable it globally." />
+      <PageHeader
+        title="Users & identities"
+        description="Console accounts (MFA mandatory) and monitored end users from incidents and directory files."
+      />
+      <div className="tab-row" style={{ marginBottom: 16 }}>
+        <button type="button" className={tab === "console" ? "on" : ""} onClick={() => setTab("console")}>Console accounts</button>
+        <button type="button" className={tab === "directory" ? "on" : ""} onClick={() => setTab("directory")}>Directory / identities</button>
+      </div>
       {err && <p style={{ color: "var(--trend-down-fg)" }}>{err}</p>}
       {msg && <p className="muted">{msg}</p>}
-      <form className="card" style={{ marginBottom: 16 }} onSubmit={createUser}>
-        <h3 className="card-title">Invite user</h3>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
-          <input required value={username} onChange={(e) => setUsername(e.target.value)} placeholder="user@org.example" />
-          <input value={channels} onChange={(e) => setChannels(e.target.value)} placeholder="channels (optional)" style={{ flex: "1 1 12rem" }} />
-          <button type="submit">Invite</button>
-        </div>
-        <div className="muted" style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
-          {HUMAN_ROLES.map((r) => (
-            <label key={r} style={{ display: "flex", gap: 4 }}>
-              <input type="checkbox" checked={roles.includes(r)} onChange={() => toggleRole(r)} />{r}
-            </label>
-          ))}
-        </div>
-      </form>
-      <div className="card table-wrap" style={{ overflowX: "auto" }}>
-        <table className="grid table-sticky">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Roles</th>
-              <th>Last login</th>
-              <th>MFA</th>
-              <th>Account</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {users.map((u) => (
-              <tr key={u.username}>
-                <td>{u.username}</td>
-                <td className="muted">{u.roles.join(", ")}</td>
-                <td className="muted">{lastLogin(u)}</td>
-                <td>{mfaPill(u)}</td>
-                <td>{u.disabled ? <span className="pill high">disabled</span> : u.locked ? <span className="pill medium">locked</span> : <span className="pill status-active">active</span>}</td>
-                <td style={{ whiteSpace: "nowrap" }}>
-                  <button type="button" className="secondary" onClick={() => action(u.username, "reset-mfa")}>Reset MFA</button>{" "}
-                  <button type="button" className="secondary" onClick={() => action(u.username, u.disabled ? "enable" : "disable")}>{u.disabled ? "Enable" : "Disable"}</button>{" "}
-                  <button type="button" className="secondary" onClick={() => action(u.username, "unlock")}>Unlock</button>{" "}
-                  <button type="button" className="secondary" onClick={() => loadUeba(u.username)}>UEBA</button>
-                </td>
+      {tab === "console" ? (
+        <>
+          <form className="card" style={{ marginBottom: 16 }} onSubmit={createUser}>
+            <h3 className="card-title">Invite user</h3>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
+              <input required value={username} onChange={(e) => setUsername(e.target.value)} placeholder="user@org.example" />
+              <input value={channels} onChange={(e) => setChannels(e.target.value)} placeholder="channels (optional)" style={{ flex: "1 1 12rem" }} />
+              <button type="submit">Invite</button>
+            </div>
+            <div className="muted" style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+              {HUMAN_ROLES.map((r) => (
+                <label key={r} style={{ display: "flex", gap: 4 }}>
+                  <input type="checkbox" checked={roles.includes(r)} onChange={() => toggleRole(r)} />{r}
+                </label>
+              ))}
+            </div>
+          </form>
+          <div className="card table-wrap" style={{ overflowX: "auto" }}>
+            <table className="grid table-sticky">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Roles</th>
+                  <th>Last login</th>
+                  <th>MFA</th>
+                  <th>Account</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {users.map((u) => (
+                  <tr key={u.username}>
+                    <td>{u.username}</td>
+                    <td className="muted">{u.roles.join(", ")}</td>
+                    <td className="muted">{lastLogin(u)}</td>
+                    <td>{mfaPill(u)}</td>
+                    <td>{u.disabled ? <span className="pill high">disabled</span> : u.locked ? <span className="pill medium">locked</span> : <span className="pill status-active">active</span>}</td>
+                    <td style={{ whiteSpace: "nowrap" }}>
+                      <button type="button" className="secondary" onClick={() => action(u.username, "reset-mfa")}>Reset MFA</button>{" "}
+                      <button type="button" className="secondary" onClick={() => action(u.username, u.disabled ? "enable" : "disable")}>{u.disabled ? "Enable" : "Disable"}</button>{" "}
+                      <button type="button" className="secondary" onClick={() => action(u.username, "unlock")}>Unlock</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      ) : (
+        <div className="card table-wrap" style={{ overflowX: "auto" }}>
+          <p className="muted" style={{ marginBottom: 12 }}>
+            End users observed in DLP incidents (enriched from fixtures/identity). Open UEBA without creating a console login.
+          </p>
+          <table className="grid table-sticky">
+            <thead>
+              <tr>
+                <th>User</th>
+                <th>Groups</th>
+                <th>Incidents</th>
+                <th>UEBA score</th>
+                <th>Last activity</th>
+                <th></th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {idents.map((row) => (
+                <tr key={row.user}>
+                  <td>{row.user}</td>
+                  <td className="muted">{(row.groups || []).join(", ") || row.peer_group || "—"}</td>
+                  <td className="tabular">{row.incidents}</td>
+                  <td>
+                    <span className="tabular">{row.anomaly_score.toFixed(1)}</span>
+                    {row.cold_start ? <span className="pill medium" style={{ marginLeft: 8 }}>cold start</span> : null}
+                  </td>
+                  <td className="muted">{row.last_event ? relativeTime(row.last_event) : "—"}</td>
+                  <td>
+                    <button type="button" className="secondary" onClick={() => loadUeba(row.user)}>UEBA</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {!idents.length && <p className="muted empty-state">No monitored users yet — load synthetic fixtures in dev mode.</p>}
+        </div>
+      )}
       {uebaUser && (
         <UebaPanel
           user={uebaUser}

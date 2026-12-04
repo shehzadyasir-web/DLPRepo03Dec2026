@@ -46,12 +46,14 @@ export default function CompliancePage() {
   const controls = useMemo(() => normalize(pack?.controls), [pack]);
   const ring = useMemo(() => {
     const s = pack?.summary || {};
-    return ["PASS", "ACTION", "FAIL", "INFO"].map((k) => ({ name: k, value: s[k] ?? 0 })).filter((x) => x.value > 0);
+    return ["PASS", "ACTION", "FAIL"].map((k) => ({ name: k, value: s[k] ?? 0 })).filter((x) => x.value > 0);
   }, [pack]);
   const score = useMemo(() => {
+    const p = pack as (Pack & { pass_rate_pct?: number }) | null;
+    if (p?.pass_rate_pct != null) return Math.round(p.pass_rate_pct);
     const s = pack?.summary || {};
-    const total = (s.PASS || 0) + (s.ACTION || 0) + (s.FAIL || 0) + (s.INFO || 0);
-    return total ? Math.round(((s.PASS || 0) / total) * 100) : 0;
+    const scored = (s.PASS || 0) + (s.ACTION || 0) + (s.FAIL || 0);
+    return scored ? Math.round(((s.PASS || 0) / scored) * 100) : 0;
   }, [pack]);
 
   return (
@@ -75,7 +77,11 @@ export default function CompliancePage() {
               </PieChart>
             </ResponsiveContainer>
             <p className="muted">
+              Pass rate excludes INFO controls (same as Overview compliance rate).
+            </p>
+            <p className="muted" style={{ fontSize: 12 }}>
               Pass {pack.summary?.PASS ?? 0} · Action {pack.summary?.ACTION ?? 0} · Fail {pack.summary?.FAIL ?? 0}
+              {(pack.summary?.INFO ?? 0) > 0 ? ` · Info ${pack.summary?.INFO} (not scored)` : ""}
             </p>
           </div>
           <div className="card table-wrap" style={{ overflow: "auto", maxHeight: "70vh" }}>

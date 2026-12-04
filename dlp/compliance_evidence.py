@@ -14,6 +14,15 @@ def summarize(controls: list[dict]) -> dict[str, int]:
     return out
 
 
+def pass_rate_pct(summary: dict) -> float:
+    """Pass share over scored controls (PASS+ACTION+FAIL); INFO is informational only."""
+    p = int(summary.get(PASS, 0))
+    a = int(summary.get(ACTION, 0))
+    f = int(summary.get(FAIL, 0))
+    denom = max(p + a + f, 1)
+    return round(p / denom * 100, 1)
+
+
 def attach_scores(rows: list[dict], scorer) -> list[dict]:
     out = []
     for row in rows:

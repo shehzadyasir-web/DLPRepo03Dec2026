@@ -237,8 +237,11 @@ class PciCompliance:
     def report(self, allowed: list[str] | None = None) -> dict:
         ctl = self.controls(allowed)
         counts = {s: sum(1 for c in ctl if c["status"] == s) for s in (PASS, FAIL, ACTION, INFO)}
+        from .compliance_evidence import pass_rate_pct
+
         return {"standard": STANDARD, "generated_at": _now().isoformat(timespec="seconds"),
-                "summary": counts, "controls": ctl, "discovery": self.discovery(allowed),
+                "summary": counts, "pass_rate_pct": pass_rate_pct(counts), "controls": ctl,
+                "discovery": self.discovery(allowed),
                 "disclaimer": "Evidence for a PCI DSS assessment, not an attestation of compliance. Compliance is "
                               "validated by a QSA/ISA across the whole CDE; see docs/PCI-DSS.md."}
 

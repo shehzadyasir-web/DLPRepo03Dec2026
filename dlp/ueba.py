@@ -204,3 +204,38 @@ def ueba_component_score(db: Database, allowed: list[str] | None = None) -> floa
     scores.sort(reverse=True)
     top = scores[: max(1, len(scores) // 5)]  # focus on worst fifth
     return round(sum(top) / len(top), 2)
+
+
+def monitored_identities(
+    db: Database,
+    directory: dict[str, dict],
+    allowed: list[str] | None = None,
+    *,
+    limit: int = 200,
+) -> list[dict[str, Any]]:
+    """End users seen in incidents (not console accounts) with incident volume and UEBA score."""
+    wh, args = _channel_where(allowed)
+    rows = db.execute(
+        f"SELECT user_id, COUNT(*) AS incidents, MAX(event_ts) AS last_event "
+        f"FROM incidents WHERE user_id IS NOT NULL AND length(trim(user_id)) > 0{wh} "
+        f"GROUP BY user_id ORDER BY incidents DESC LIMIT ?",
+        args + [limit],
+    )
+    user_bl = user_baselines(db, allowed)
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        user = r["user_id"]
+        f = user_anomaly_factors(db, user, allowed, user_bl)
+        score = min(100.0, round((f["volume"] + f["off_hours"] + f["new_destinations"]) / 3.0 * 25.0, 1))
+        bl = user_bl.get(user, {})
+        out.append({
+            "user": user,
+            "incidents": int(r["incidents"]),
+            "last_event": r.get("last_event"),
+            "groups": groups_for(directory, user),
+            "peer_group": peer_group(directory, user),
+            "anomaly_score": score,
+            "cold_start": bl.get("observed_days", 0) < COLD_START_MIN_DAYS,
+            "observed_days": int(bl.get("observed_days", 0)),
+        })
+    return out
