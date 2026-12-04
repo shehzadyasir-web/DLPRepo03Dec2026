@@ -36,7 +36,9 @@ type ServerConfig struct {
 	ServerTime         string           `json:"server_time"`
 	PolicyVersion      any              `json:"policy_version"`
 	PolicySerial       int64            `json:"policy_serial"`
-	UpdateSerial       int64            `json:"update_serial"`
+	UpdateSerial            int64  `json:"update_serial"`
+	ScreenshotOnViolation   bool   `json:"screenshot_on_violation"`
+	ScreenshotMaxBytes      int64  `json:"screenshot_max_bytes"`
 }
 
 type ApprovedDevice struct {

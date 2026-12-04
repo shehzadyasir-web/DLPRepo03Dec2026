@@ -288,6 +288,9 @@ class FleetMixin:
                    "ai_domains": browser.get("ai_domains", DEFAULT_AI_DOMAINS),
                    "sanctioned_ai_domains": browser.get("sanctioned_ai_domains", []),
                    "browser_inspect_all_uploads": bool(browser.get("inspect_all_uploads", True)),
+                   "screenshot_on_violation": bool(ep.screenshot_on_violation),
+                   "shadow_copy_on_violation": bool(ep.shadow_copy_on_violation),
+                   "screenshot_max_bytes": 512 * 1024,
                    "identifiers": idents, "rules": rules}
         p = b64u(json.dumps(payload, separators=(",", ":"), sort_keys=True).encode())
         sig = self.key.sign(f"{POLICY_PREFIX}.{p}".encode())
@@ -449,6 +452,8 @@ class AgentService(FleetMixin, ReleaseMixin):
                 "approved_devices": [{k: d.get(k) for k in ("vid", "pid", "serial", "users")}
                                      for d in (pol.org.approved_devices if pol else [])],
                 "heartbeat_seconds": HEARTBEAT_SECONDS, "max_content_bytes": 2_000_000,
+                "screenshot_on_violation": bool(ep.screenshot_on_violation) if ep else False,
+                "screenshot_max_bytes": 512 * 1024,
                 "uninstall_public_key": public_key_b64(self.key), "server_time": utcnow(),
                 "policy_version": getattr(pol, "version", None), "policy_serial": self.policy_serial()[0]}
 
