@@ -136,6 +136,7 @@ class Decision:
     checklist: list[str] = field(default_factory=list)    # mandatory response steps from matched rules
     pci: dict = field(default_factory=dict)               # PCI evidence settings of the evaluating policy
     evidence: dict = field(default_factory=dict)          # evidence settings (full-content capture) of that policy
+    channel_settings: Any = None                          # ChannelSettings for shadow/screenshot flags
 
     @property
     def is_incident(self) -> bool:

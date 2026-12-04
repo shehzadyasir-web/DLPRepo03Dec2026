@@ -70,10 +70,14 @@ endpoint:
     sanctioned_ai_domains: [copilot.microsoft.com, gemini.google.com]
     inspect_all_uploads: true          # also inspect file uploads / pastes on every other website
 
+# Investigator full-text search over encrypted shadow copies (off until search.enabled)
+search:
+  enabled: false
+
 channels:
   network:  {mode: monitor, failure_mode: fail_open}
   email:    {mode: monitor, failure_mode: fail_open}
-  endpoint: {mode: monitor, failure_mode: fail_open}
+  endpoint: {mode: monitor, failure_mode: fail_open, shadow_copy_on_violation: false, screenshot_on_violation: false}
   cloud:    {mode: monitor, failure_mode: fail_open}
 
 identifiers:

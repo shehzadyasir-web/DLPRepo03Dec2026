@@ -298,6 +298,8 @@ class PolicyException:
 class ChannelSettings:
     mode: str = "monitor"               # monitor | enforce
     failure_mode: str = "fail_open"     # fail_open | fail_closed  (only relevant when enforce)
+    shadow_copy_on_violation: bool = False   # Phase 2: encrypted violation copy (PDPA off by default)
+    screenshot_on_violation: bool = False    # Phase 2: violation screenshot (PDPA off by default)
 
 
 @dataclass
@@ -312,6 +314,7 @@ class Policy:
     raw: dict
     pci: dict = field(default_factory=dict)
     evidence: dict = field(default_factory=dict)
+    search: dict = field(default_factory=dict)
 
     # -------------------------------------------------------------- loading
     @classmethod
@@ -336,9 +339,10 @@ class Policy:
         org = OrgContext(**(raw.get("org") or {}))
 
         channels = {}
+        _ch_fields = ChannelSettings.__dataclass_fields__
         for ch in Channel:
             c = (raw.get("channels") or {}).get(ch.value) or {}
-            s = ChannelSettings(**c)
+            s = ChannelSettings(**{k: v for k, v in c.items() if k in _ch_fields})
             if s.mode not in ("monitor", "enforce"):
                 raise PolicyError(f"channel {ch.value}: mode must be monitor|enforce")
             if s.failure_mode not in ("fail_open", "fail_closed"):
@@ -464,8 +468,10 @@ class Policy:
         if not 1_000 <= int(fc["max_bytes"]) <= 10_000_000:
             raise PolicyError("evidence.full_content.max_bytes must be 1000-10000000")
         evid["full_content"] = fc
+        srch = dict(raw.get("search") or {})
+        srch.setdefault("enabled", False)
         return cls(int(raw.get("version", 1)), raw.get("name", "unnamed"), org, channels, idents, rules, excs, raw,
-                   pci, evid)
+                   pci, evid, srch)
 
 
 # --------------------------------------------------------------------------- engine
@@ -596,7 +602,8 @@ class Engine:
         settings = pol.channels[ev.channel]
         if not matched:
             return Decision(ev, [], [], Action.ALLOW, Action.ALLOW, settings.mode, None,
-                            exc_applied, notes, pol.version, suppressed=suppressed, pci=pol.pci, evidence=pol.evidence)
+                            exc_applied, notes, pol.version, suppressed=suppressed, pci=pol.pci, evidence=pol.evidence,
+                            channel_settings=settings)
 
         desired = max((Action(m["action"]) for m in matched), key=lambda a: a.rank)
         severity = max((Severity(m["severity"]) for m in matched), key=lambda s: s.rank)
@@ -616,7 +623,7 @@ class Engine:
                           or ev.attributes.get("uninspectable_reason", "no payload visible")))
         return Decision(ev, matched, all_findings, desired, effective, settings.mode, severity,
                         exc_applied, notes, pol.version, suppressed=suppressed, compliance=compliance,
-                        checklist=checklist, pci=pol.pci, evidence=pol.evidence)
+                        checklist=checklist, pci=pol.pci, evidence=pol.evidence, channel_settings=settings)
 
 
 # --------------------------------------------------------------------------- policy service w/ failure handling

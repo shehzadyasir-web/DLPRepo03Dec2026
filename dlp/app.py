@@ -571,6 +571,19 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
             return deny(404, "no captured content (capture disabled for this incident, or expired)")
         return jsonify(parts=parts, info=store.content_info(iid))
 
+    @app.get("/api/search")
+    @auth("evidence.reveal")
+    def investigator_search():
+        pol, _ = svc.policy_service.current()
+        if not (pol.search or {}).get("enabled"):
+            return deny(403, "search disabled in active policy (set search.enabled in policy)")
+        q = (request.args.get("q") or "").strip()
+        if len(q) < 2:
+            raise ValueError("query q must be at least 2 characters")
+        hits = store.search_shadow_copies(q, channels=g.principal.channels or None)
+        store.audit(g.principal.username, "evidence.search", None, query=q, hits=len(hits))
+        return jsonify(query=q, hits=hits)
+
     @app.get("/api/stats")
     @auth("incident.read")
     def stats():

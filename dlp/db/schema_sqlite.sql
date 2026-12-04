@@ -103,6 +103,10 @@ CREATE TABLE IF NOT EXISTS incident_content (
   incident_seq INTEGER PRIMARY KEY, content_enc TEXT NOT NULL, bytes INTEGER NOT NULL, truncated INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL, expires_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS ix_incident_content_exp ON incident_content (expires_at);
+CREATE TABLE IF NOT EXISTS incident_shadow_copies (
+  incident_seq INTEGER PRIMARY KEY REFERENCES incidents(seq) ON DELETE CASCADE,
+  content_enc TEXT NOT NULL, bytes INTEGER NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_incident_shadow_exp ON incident_shadow_copies (expires_at);
 CREATE TABLE IF NOT EXISTS agent_releases (
   serial INTEGER PRIMARY KEY, version TEXT NOT NULL, ring TEXT NOT NULL CHECK (ring IN ('pilot','broad')),
   files TEXT NOT NULL, manifest TEXT NOT NULL, rollback INTEGER NOT NULL DEFAULT 0, rollback_of INTEGER, notes TEXT,

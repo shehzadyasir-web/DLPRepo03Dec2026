@@ -292,6 +292,10 @@ CREATE TABLE IF NOT EXISTS incident_content (
   expires_at   TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_incident_content_exp ON incident_content (expires_at);
+CREATE TABLE IF NOT EXISTS incident_shadow_copies (
+  incident_seq BIGINT PRIMARY KEY REFERENCES incidents(seq) ON DELETE CASCADE,
+  content_enc TEXT NOT NULL, bytes INTEGER NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_incident_shadow_exp ON incident_shadow_copies (expires_at);
 CREATE TABLE IF NOT EXISTS agent_request_nonces (
     agent_id TEXT NOT NULL,
     nonce TEXT NOT NULL,

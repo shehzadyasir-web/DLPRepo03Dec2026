@@ -317,8 +317,10 @@ class Store:
              has_pan, has_sad, now if (has_pan and pan_mode == "truncated") else None,
              *self._initial_outcome(ev, d)))
         if rows:
-            self._capture_content(rows[0]["seq"], d, sev, has_pan, has_sad, pan_mode)
-            return incident_id(rows[0]["seq"]), True
+            seq = rows[0]["seq"]
+            self._capture_content(seq, d, sev, has_pan, has_sad, pan_mode)
+            self._capture_shadow_copy(seq, d, sev, has_sad, retention)
+            return incident_id(seq), True
         existing = self.db.execute("UPDATE incidents SET duplicate_deliveries = duplicate_deliveries + 1, "
                                    "updated_at = ? WHERE dedup_key = ? RETURNING seq", (now, key))
         return incident_id(existing[0]["seq"]), False
@@ -503,6 +505,91 @@ class Store:
             return json.loads(self._fernet.decrypt(r[0]["content_enc"].encode()))
         except InvalidToken:
             return None
+
+    def _capture_shadow_copy(self, seq: int, d: Decision, sev: str, has_sad: bool, retention_until: str) -> None:
+        cs = getattr(d, "channel_settings", None)
+        if not cs or not getattr(cs, "shadow_copy_on_violation", False):
+            return
+        if has_sad:
+            return
+        ev = d.event
+        parts, used, limit = [], 0, 500_000
+        for p in ev.parts:
+            if not p.text:
+                continue
+            text = p.text
+            room = limit - used
+            if room <= 0:
+                break
+            if len(text.encode()) > room:
+                text = text.encode()[:room].decode("utf-8", "ignore")
+            used += len(text.encode())
+            parts.append({"name": p.name, "text": text})
+        if not parts:
+            return
+        now = dt.datetime.now(dt.timezone.utc)
+        enc = self._fernet.encrypt(json.dumps(parts).encode()).decode()
+        self.db.execute(
+            "INSERT INTO incident_shadow_copies(incident_seq, content_enc, bytes, created_at, expires_at) "
+            "VALUES (?,?,?,?,?)",
+            (seq, enc, used, now.isoformat(timespec="seconds"), retention_until),
+        )
+
+    def search_shadow_copies(self, q: str, *, channels: list[str] | None, limit: int = 50) -> list[dict]:
+        needle = (q or "").strip().casefold()
+        if not needle or len(needle) < 2:
+            return []
+        wh, args = "", []
+        if channels:
+            wh = f" AND i.channel IN ({','.join('?' * len(channels))})"
+            args = list(channels)
+        rows = self.db.execute(
+            f"SELECT i.seq, i.channel, i.user_id, i.event_ts, s.content_enc FROM incident_shadow_copies s "
+            f"JOIN incidents i ON i.seq = s.incident_seq WHERE s.expires_at > ?{wh} ORDER BY i.seq DESC LIMIT 500",
+            [utcnow()] + args,
+        )
+        out: list[dict] = []
+        for r in rows:
+            try:
+                parts = json.loads(self._fernet.decrypt(r["content_enc"].encode()))
+            except InvalidToken:
+                continue
+            blob = " ".join(p.get("text") or "" for p in parts).casefold()
+            if needle not in blob:
+                continue
+            idx = blob.find(needle)
+            snippet = blob[max(0, idx - 40): idx + len(needle) + 40]
+            out.append({
+                "incident_id": incident_id(r["seq"]),
+                "channel": r["channel"],
+                "user": r["user_id"],
+                "event_ts": r["event_ts"],
+                "snippet": redact(snippet),
+            })
+            if len(out) >= limit:
+                break
+        return out
+
+    def reveal_shadow_copy(self, iid: str) -> list[dict] | None:
+        seq = parse_incident_id(iid)
+        r = self.db.execute(
+            "SELECT content_enc FROM incident_shadow_copies WHERE incident_seq = ? AND expires_at > ?",
+            (seq, utcnow()),
+        ) if seq else []
+        if not r:
+            return None
+        try:
+            return json.loads(self._fernet.decrypt(r[0]["content_enc"].encode()))
+        except InvalidToken:
+            return None
+
+    def purge_expired_shadow_copies(self, now: dt.datetime | None = None) -> int:
+        now_s = (now or dt.datetime.now(dt.timezone.utc)).isoformat(timespec="seconds")
+        n = self.db.execute("SELECT COUNT(*) AS n FROM incident_shadow_copies WHERE expires_at <= ?", (now_s,))[0]["n"]
+        if n:
+            self.db.execute("DELETE FROM incident_shadow_copies WHERE expires_at <= ?", (now_s,))
+            self.audit("system", "evidence.shadow_expired", None, rows=n)
+        return n
 
     def purge_expired_content(self, now: dt.datetime | None = None) -> int:
         now_s = (now or dt.datetime.now(dt.timezone.utc)).isoformat(timespec="seconds")
