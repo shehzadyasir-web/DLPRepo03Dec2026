@@ -21,8 +21,8 @@ type Server struct {
 }
 
 func NewServer(db *DB) *Server {
-	s := &Server{db: db.DB, dialect: db.Dialect, auth: NewAuth(db.DB), dev: os.Getenv("DLP_DEV_MODE") == "1"}
-	s.accounts = NewAccounts(db.DB)
+	s := &Server{db: db.DB, dialect: db.Dialect, auth: NewAuth(db), dev: os.Getenv("DLP_DEV_MODE") == "1"}
+	s.accounts = NewAccounts(db)
 	return s
 }
 

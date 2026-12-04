@@ -3,7 +3,6 @@ package mgmt
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -69,13 +68,13 @@ func parseUsersYAML(raw []byte) ([]staticUser, error) {
 func yamlUnmarshal(data []byte, v any) error { return yamlDecode(data, v) }
 
 type Auth struct {
-	db           *sql.DB
+	db           *DB
 	idleMinutes  int
 	staticHumans bool
 	staticUsers  []staticUser
 }
 
-func NewAuth(db *sql.DB) *Auth {
+func NewAuth(db *DB) *Auth {
 	idle := 15
 	if v := os.Getenv("DLP_SESSION_IDLE_MINUTES"); v != "" {
 		fmt.Sscanf(v, "%d", &idle)
@@ -139,15 +138,15 @@ func (a *Auth) sessionPrincipal(tok string) (*Principal, error) {
 		return nil, fmt.Errorf("no database")
 	}
 	hash := tokenHash(tok)
-	row := a.db.QueryRowContext(context.Background(),
+	row := a.db.QueryRow(context.Background(),
 		`SELECT s.kind, s.expires_at, s.last_seen, u.username, u.roles, u.channels, u.disabled
 		 FROM console_sessions s JOIN console_users u ON u.username = s.username WHERE s.token_hash = ?`, hash)
 	var kind, expires, lastSeen, username, rolesJSON, channelsJSON string
-	var disabled int
-	if err := row.Scan(&kind, &expires, &lastSeen, &username, &rolesJSON, &channelsJSON, &disabled); err != nil {
+	var disabledAny any
+	if err := row.Scan(&kind, &expires, &lastSeen, &username, &rolesJSON, &channelsJSON, &disabledAny); err != nil {
 		return nil, fmt.Errorf("unauthorized")
 	}
-	if kind != "full" || disabled != 0 {
+	if kind != "full" || asBool(disabledAny) {
 		return nil, fmt.Errorf("unauthorized")
 	}
 	now := time.Now().UTC()

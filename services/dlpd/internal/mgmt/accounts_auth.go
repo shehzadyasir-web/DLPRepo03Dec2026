@@ -25,11 +25,11 @@ const (
 )
 
 type Accounts struct {
-	db          *sql.DB
+	db          *DB
 	idleMinutes int
 }
 
-func NewAccounts(db *sql.DB) *Accounts {
+func NewAccounts(db *DB) *Accounts {
 	idle := 15
 	if v := os.Getenv("DLP_SESSION_IDLE_MINUTES"); v != "" {
 		fmt.Sscanf(v, "%d", &idle)
@@ -97,8 +97,8 @@ func (a *Accounts) handleLogin(w http.ResponseWriter, r *http.Request) {
 		}
 		histJSON, _ := json.Marshal(hist)
 		now := time.Now().UTC().Format(time.RFC3339)
-		_, _ = a.db.ExecContext(r.Context(), `UPDATE console_users SET password_hash = ?, must_change_password = 0,
-			password_history = ?, updated_at = ? WHERE username = ?`, newHash, string(histJSON), now, u.username)
+		_, _ = a.db.Exec(r.Context(), `UPDATE console_users SET password_hash = ?, must_change_password = ?,
+			password_history = ?, updated_at = ? WHERE username = ?`, newHash, false, string(histJSON), now, u.username)
 		a.audit(u.username, "user.password_change", u.username, map[string]any{"forced": true})
 		u, _ = a.loadUser(u.username)
 	}
@@ -123,7 +123,7 @@ func (a *Accounts) handleEnrollStart(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"encryption unavailable"}`, http.StatusServiceUnavailable)
 		return
 	}
-	_, _ = a.db.ExecContext(r.Context(), `UPDATE console_users SET totp_pending_enc = ? WHERE username = ?`, enc, s.username)
+	_, _ = a.db.Exec(r.Context(), `UPDATE console_users SET totp_pending_enc = ? WHERE username = ?`, enc, s.username)
 	uri := otpauthURI(s.username, secret)
 	writeJSON(w, map[string]any{"secret": secret, "otpauth_uri": uri, "qr_svg": nil})
 }
@@ -161,7 +161,7 @@ func (a *Accounts) handleEnrollFinish(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().UTC().Format(time.RFC3339)
 	codes := recoveryCodes(10)
 	hashes, _ := json.Marshal(recoveryHashes(codes))
-	_, _ = a.db.ExecContext(r.Context(), `UPDATE console_users SET totp_secret_enc = ?, totp_pending_enc = NULL,
+	_, _ = a.db.Exec(r.Context(), `UPDATE console_users SET totp_secret_enc = ?, totp_pending_enc = NULL,
 		totp_last_step = ?, mfa_enrolled_at = ?, recovery_hashes = ? WHERE username = ?`,
 		u.totpPending, step, now, string(hashes), u.username)
 	a.dropSession(s.tokenHash)
@@ -207,22 +207,22 @@ type consoleUser struct {
 }
 
 func (a *Accounts) loadUser(username string) (*consoleUser, error) {
-	row := a.db.QueryRowContext(context.Background(), `SELECT username, password_hash, disabled, must_change_password,
+	row := a.db.QueryRow(context.Background(), `SELECT username, password_hash, disabled, must_change_password,
 		mfa_enrolled_at, totp_secret_enc, totp_pending_enc, totp_last_step, recovery_hashes, failed_attempts, locked_until,
 		COALESCE(password_history, '[]')
 		FROM console_users WHERE username = ?`, username)
 	var u consoleUser
-	var disabled, must int
+	var disabledAny, mustAny any
 	var mfaAt sql.NullString
 	var totpSec, totpPend sql.NullString
 	var histJSON string
-	if err := row.Scan(&u.username, &u.passwordHash, &disabled, &must, &mfaAt, &totpSec, &totpPend, &u.totpLastStep,
+	if err := row.Scan(&u.username, &u.passwordHash, &disabledAny, &mustAny, &mfaAt, &totpSec, &totpPend, &u.totpLastStep,
 		&u.recoveryJSON, &u.failed, &u.lockedUntil, &histJSON); err != nil {
 		return nil, err
 	}
 	_ = json.Unmarshal([]byte(histJSON), &u.passwordHistory)
-	u.disabled = disabled != 0
-	u.mustChange = must != 0
+	u.disabled = asBool(disabledAny)
+	u.mustChange = asBool(mustAny)
 	u.mfaEnrolled = mfaAt.Valid && mfaAt.String != ""
 	if totpSec.Valid {
 		u.totpSecret = totpSec.String
@@ -257,11 +257,11 @@ func (a *Accounts) recordFailure(u *consoleUser, reason, ip string) {
 		locked = &lu
 		n = 0
 	}
-	_, _ = a.db.ExecContext(context.Background(), `UPDATE console_users SET failed_attempts = ?, locked_until = ? WHERE username = ?`,
+	_, _ = a.db.Exec(context.Background(), `UPDATE console_users SET failed_attempts = ?, locked_until = ? WHERE username = ?`,
 		n, locked, u.username)
 	a.audit(u.username, "auth.failure", u.username, map[string]any{"reason": reason, "ip": ip, "attempt": u.failed + 1})
 	if locked != nil {
-		_, _ = a.db.ExecContext(context.Background(), `DELETE FROM console_sessions WHERE username = ?`, u.username)
+		_, _ = a.db.Exec(context.Background(), `DELETE FROM console_sessions WHERE username = ?`, u.username)
 		a.audit("system", "auth.lockout", u.username, map[string]any{"minutes": lockMinutes})
 	}
 }
@@ -286,7 +286,7 @@ func (a *Accounts) checkSecondFactor(u *consoleUser, code, recovery string, ip s
 		a.recordFailure(u, "bad_totp", ip)
 		return fmt.Errorf("bad")
 	}
-	res, err := a.db.ExecContext(context.Background(), `UPDATE console_users SET totp_last_step = ? WHERE username = ? AND (totp_last_step IS NULL OR totp_last_step < ?)`,
+	res, err := a.db.Exec(context.Background(), `UPDATE console_users SET totp_last_step = ? WHERE username = ? AND (totp_last_step IS NULL OR totp_last_step < ?)`,
 		step, u.username, step)
 	if err != nil {
 		return err
@@ -315,7 +315,7 @@ func (a *Accounts) useRecovery(u *consoleUser, code, ip string) error {
 	}
 	hashes = append(hashes[:found], hashes[found+1:]...)
 	js, _ := json.Marshal(hashes)
-	_, _ = a.db.ExecContext(context.Background(), `UPDATE console_users SET recovery_hashes = ? WHERE username = ?`, string(js), u.username)
+	_, _ = a.db.Exec(context.Background(), `UPDATE console_users SET recovery_hashes = ? WHERE username = ?`, string(js), u.username)
 	a.audit(u.username, "auth.recovery_code_used", u.username, map[string]any{"remaining": len(hashes), "ip": ip})
 	return nil
 }
@@ -332,7 +332,7 @@ func (a *Accounts) session(r *http.Request, kind string) (*sess, error) {
 		return nil, fmt.Errorf("bad")
 	}
 	hash := sha256Hex(tok)
-	row := a.db.QueryRowContext(r.Context(), `SELECT token_hash, username, kind, expires_at FROM console_sessions WHERE token_hash = ?`, hash)
+	row := a.db.QueryRow(r.Context(), `SELECT token_hash, username, kind, expires_at FROM console_sessions WHERE token_hash = ?`, hash)
 	var s sess
 	var exp string
 	if err := row.Scan(&s.tokenHash, &s.username, &s.kind, &exp); err != nil {
@@ -356,21 +356,21 @@ func (a *Accounts) newSession(username, kind string, minutes int, ip string, mfa
 		mfaS.String = mfaAt.Format(time.RFC3339)
 		mfaS.Valid = true
 	}
-	_, _ = a.db.ExecContext(context.Background(), `INSERT INTO console_sessions(token_hash, username, kind, created_at, expires_at, last_seen, mfa_at, ip)
+	_, _ = a.db.Exec(context.Background(), `INSERT INTO console_sessions(token_hash, username, kind, created_at, expires_at, last_seen, mfa_at, ip)
 		VALUES (?,?,?,?,?,?,?,?)`, sha256Hex(tok), username, kind, now.Format(time.RFC3339), exp, now.Format(time.RFC3339), mfaS, ip)
 	return tok
 }
 
 func (a *Accounts) issueFull(username, ip string) string {
 	now := time.Now().UTC()
-	_, _ = a.db.ExecContext(context.Background(), `UPDATE console_users SET failed_attempts = 0, locked_until = NULL, last_login_at = ? WHERE username = ?`,
+	_, _ = a.db.Exec(context.Background(), `UPDATE console_users SET failed_attempts = 0, locked_until = NULL, last_login_at = ? WHERE username = ?`,
 		now.Format(time.RFC3339), username)
 	a.audit(username, "auth.login", username, map[string]any{"method": "password+totp", "ip": ip})
 	return a.newSession(username, "full", sessionMaxHours*60, ip, &now)
 }
 
 func (a *Accounts) dropSession(hash string) {
-	_, _ = a.db.ExecContext(context.Background(), `DELETE FROM console_sessions WHERE token_hash = ?`, hash)
+	_, _ = a.db.Exec(context.Background(), `DELETE FROM console_sessions WHERE token_hash = ?`, hash)
 }
 
 func sessionToken() string {
@@ -407,7 +407,7 @@ func otpauthURI(user, secret string) string {
 
 func (a *Accounts) audit(actor, action, target string, detail map[string]any) {
 	js, _ := json.Marshal(detail)
-	_, _ = a.db.ExecContext(context.Background(), `INSERT INTO audit_log(ts, actor, action, target, detail_json) VALUES (?,?,?,?,?)`,
+	_, _ = a.db.Exec(context.Background(), `INSERT INTO audit_log(ts, actor, action, target, detail_json) VALUES (?,?,?,?,?)`,
 		time.Now().UTC().Format(time.RFC3339), actor, action, target, string(js))
 }
 

@@ -49,8 +49,8 @@ def dlpd_auth(db, store, tmp_path):
     from dlp.accounts import AccountService, SessionPolicy
     AccountService(store).create_user(user, ["analyst"], [], "test")
     store.db.execute(
-        "UPDATE console_users SET password_hash = ?, must_change_password = 0 WHERE username = ?",
-        (mfamod.hash_password(pw), user),
+        "UPDATE console_users SET password_hash = ?, must_change_password = ? WHERE username = ?",
+        (mfamod.hash_password(pw), False, user),
     )
     env = {
         **os.environ,

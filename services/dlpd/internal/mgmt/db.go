@@ -1,6 +1,7 @@
 package mgmt
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"os"
@@ -14,6 +15,18 @@ import (
 type DB struct {
 	*sql.DB
 	Dialect string
+}
+
+func (d *DB) Exec(ctx context.Context, sql string, args ...any) (sql.Result, error) {
+	return d.ExecContext(ctx, rebind(sql, d.Dialect), args...)
+}
+
+func (d *DB) QueryRow(ctx context.Context, sql string, args ...any) *sql.Row {
+	return d.QueryRowContext(ctx, rebind(sql, d.Dialect), args...)
+}
+
+func (d *DB) Query(ctx context.Context, sql string, args ...any) (*sql.Rows, error) {
+	return d.QueryContext(ctx, rebind(sql, d.Dialect), args...)
 }
 
 func OpenDB() (*DB, error) {
@@ -35,6 +48,14 @@ func OpenDB() (*DB, error) {
 		db.SetMaxOpenConns(4)
 		return &DB{DB: db, Dialect: "sqlite"}, nil
 	case strings.HasPrefix(url, "postgres"):
+		// Match psycopg dev defaults: local Postgres often has no TLS; lib/pq otherwise errors.
+		if !strings.Contains(url, "sslmode=") {
+			if strings.Contains(url, "?") {
+				url += "&sslmode=disable"
+			} else {
+				url += "?sslmode=disable"
+			}
+		}
 		db, err := sql.Open("postgres", url)
 		if err != nil {
 			return nil, err
