@@ -137,6 +137,18 @@ class FleetMixin:
         tok = str(b.get("enrollment_token", ""))
         host = str(b.get("host", ""))[:128].upper()
         aid = str(b.get("agent_id", ""))
+        vdi = bool(b.get("vdi_mode")) or str(b.get("vdi_mode", "")).lower() in ("1", "true", "yes")
+        golden = str(b.get("golden_image_id") or b.get("vdi_golden_image") or "")[:128]
+        session_id = str(b.get("session_id") or b.get("vdi_session_id") or "")[:128] or None
+        if vdi and golden:
+            existing = self.db.execute(
+                "SELECT agent_id FROM agent_vdi_sessions WHERE golden_image_id = ? AND host = ?",
+                (golden, host),
+            )
+            if existing:
+                aid = existing[0]["agent_id"]
+                b = dict(b)
+                b["agent_id"] = aid
         if not tok.startswith(ENROLL_PREFIX) or not host or not (8 <= len(aid) <= 64) or not aid.replace("-", "").isalnum():
             raise AgentError("enrollment_token, agent_id and host are required")
         denied = None
@@ -146,7 +158,7 @@ class FleetMixin:
             if not r or r["revoked"] or int(r["uses_left"]) <= 0 or _t(r["expires_at"]) < _now():
                 denied = "enrollment token is invalid, used up or expired"
             else:
-                denied = self._enroll_tx(r, tok, aid, host, b)
+                denied = self._enroll_tx(r, tok, aid, host, b, vdi=vdi, golden=golden, session_id=session_id)
         if isinstance(denied, str):
             self.store.audit("anonymous", "agent.enroll.denied", host, reason=denied, ip=remote)
             raise AgentError(denied)
@@ -156,7 +168,7 @@ class FleetMixin:
         return {"agent_id": aid, "credential": f"{DEVICE_PREFIX}{aid}.{secret}", "device_group": r["device_group"],
                 **self.config({"device_group": r["device_group"]})}
 
-    def _enroll_tx(self, r, tok, aid, host, b):
+    def _enroll_tx(self, r, tok, aid, host, b, *, vdi: bool = False, golden: str = "", session_id: str | None = None):
         secret = secrets.token_urlsafe(32)
         now = utcnow()
         ex = self.db.execute("SELECT agent_id, host, status, device_group, credential_hash FROM agents WHERE agent_id = ?", (aid,))
@@ -168,16 +180,26 @@ class FleetMixin:
                                "AND NOT revoked AND uses_left > 0 RETURNING uses_left", (_h(tok),))
         if not used:
             return "enrollment token is invalid or used up"
+        vgi = golden or r.get("vdi_golden_image") or (None if not vdi else "")
         if ex:
             self.db.execute("UPDATE agents SET host=?, device_group=?, credential_hash=?, auth_method='device_credential', "
-                            "enrolled_at=?, revoked_at=NULL, status='active', last_seen=? WHERE agent_id=?",
-                            (host, r["device_group"], _h(secret), now, now, aid))
+                            "enrolled_at=?, revoked_at=NULL, status='active', last_seen=?, vdi_golden_image=?, vdi_session_id=? "
+                            "WHERE agent_id=?",
+                            (host, r["device_group"], _h(secret), now, now, vgi, session_id, aid))
         else:
             self.db.execute("INSERT INTO agents(agent_id, host, os, arch, version, first_seen, last_seen, device_group, "
-                            "credential_hash, auth_method, enrolled_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                            "credential_hash, auth_method, enrolled_at, vdi_golden_image, vdi_session_id) "
+                            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                             (aid, host, str(b.get("os", ""))[:64], str(b.get("arch", ""))[:16],
                              str(b.get("version", ""))[:32], now, now, r["device_group"], _h(secret),
-                             "device_credential", now))
+                             "device_credential", now, vgi, session_id))
+        if vdi and vgi:
+            self.db.execute(
+                "INSERT INTO agent_vdi_sessions(golden_image_id, host, agent_id, last_session_id, updated_at) "
+                "VALUES (?,?,?,?,?) ON CONFLICT(golden_image_id, host) DO UPDATE SET agent_id=excluded.agent_id, "
+                "last_session_id=excluded.last_session_id, updated_at=excluded.updated_at",
+                (vgi, host, aid, session_id, now),
+            )
         return r, secret
 
     def authenticate_device(self, token: str):

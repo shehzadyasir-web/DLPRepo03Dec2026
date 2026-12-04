@@ -161,6 +161,15 @@ CREATE TABLE IF NOT EXISTS agent_commands (
 );
 CREATE INDEX IF NOT EXISTS ix_agent_commands_pending ON agent_commands (agent_id, status, id);
 
+CREATE TABLE IF NOT EXISTS agent_vdi_sessions (
+  golden_image_id TEXT NOT NULL,
+  host TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  last_session_id TEXT,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (golden_image_id, host)
+);
+
 CREATE TABLE IF NOT EXISTS custom_rules (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,

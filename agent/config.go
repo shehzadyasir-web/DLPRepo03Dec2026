@@ -37,6 +37,8 @@ type Config struct {
 	MonitorSync        bool     `json:"monitor_cloud_sync"`     // OneDrive/Dropbox/Box/iCloud folders
 	MonitorPrint       bool     `json:"monitor_printing"`       // spooler job audit (metadata)
 	BrowserExtension   bool     `json:"browser_extension"`      // native-messaging host registered
+	VdiMode            bool     `json:"vdi_mode,omitempty"`     // non-persistent desktop; server dedupes agent_id
+	GoldenImageID      string   `json:"golden_image_id,omitempty"`
 }
 
 func defaultConfig() *Config {

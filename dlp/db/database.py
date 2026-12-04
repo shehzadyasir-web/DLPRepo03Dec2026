@@ -204,6 +204,7 @@ class Database:
             self._sqlite_add_columns(self.SQLITE_V10)
             self._sqlite_add_columns(self.SQLITE_V11)
             self._sqlite_add_columns(self.SQLITE_V12)
+            self._sqlite_add_columns(self.SQLITE_V13)
         self.search_indexes, self.optional_error = False, None
         if self.dialect == "postgresql":
             try:
@@ -229,6 +230,8 @@ class Database:
     SQLITE_V11 = {"policy_versions": {"pilot_groups": "TEXT", "pilot_by": "TEXT", "pilot_at": "TEXT",
                                       "pilot_ended_at": "TEXT"}}
     SQLITE_V12 = {"agents": {"run_mode": "TEXT"}}
+    SQLITE_V13 = {"agents": {"vdi_golden_image": "TEXT", "vdi_session_id": "TEXT"},
+                  "enrollment_tokens": {"vdi_golden_image": "TEXT"}}
     SQLITE_V8 = {"incidents": {"outcome": "TEXT NOT NULL DEFAULT 'not_verified'", "outcome_detail": "TEXT",
                                "offline": "INTEGER NOT NULL DEFAULT 0", "agent_policy_version": "TEXT"}}
 
@@ -264,8 +267,8 @@ class Database:
 
     def reset(self) -> None:
         """Drop all DLP tables (tests only)."""
-        tables = ["notify_outbox", "agent_request_nonces", "edm_indexes", "agent_commands", "incident_screenshots",
-                  "incident_shadow_copies",
+        tables = ["notify_outbox", "agent_request_nonces", "agent_vdi_sessions", "edm_indexes", "agent_commands",
+                  "incident_screenshots", "incident_shadow_copies",
                   "incident_content", "agent_releases",
                   "enrollment_tokens", "agent_requests", "agents", "console_sessions", "console_users", "comments",
                   "exception_hits", "ingest_buffer", "connector_state", "incidents", "audit_log", "policy_tests",
