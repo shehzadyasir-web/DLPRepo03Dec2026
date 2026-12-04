@@ -15,7 +15,10 @@ import (
 	"crypto/rand"
 )
 
-const egressWrapper = "DLPE1"
+const (
+	egressWrapperV1 = "DLPE1"
+	egressWrapperV2 = "DLPE2"
+)
 
 // egressKey returns a 32-byte AES key from DLP_EGRESS_ENCRYPT_KEY (hex, base64:, or passphrase).
 func egressKey() ([]byte, error) {
@@ -46,11 +49,7 @@ func isHex(s string) bool {
 	return true
 }
 
-func encryptEgressBytes(data []byte, aad string) ([]byte, error) {
-	key, err := egressKey()
-	if err != nil {
-		return nil, err
-	}
+func sealGCM(key, data []byte, aad string) ([]byte, error) {
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, err
@@ -68,21 +67,11 @@ func encryptEgressBytes(data []byte, aad string) ([]byte, error) {
 		aadBytes = []byte(aad)
 	}
 	ct := gcm.Seal(nil, nonce, data, aadBytes)
-	out := make([]byte, 0, len(egressWrapper)+len(nonce)+len(ct))
-	out = append(out, []byte(egressWrapper)...)
-	out = append(out, nonce...)
-	out = append(out, ct...)
+	out := append(append([]byte{}, nonce...), ct...)
 	return out, nil
 }
 
-func decryptEgressBytes(wrapped []byte, aad string) ([]byte, error) {
-	if len(wrapped) < len(egressWrapper)+12+16 || string(wrapped[:len(egressWrapper)]) != egressWrapper {
-		return nil, errors.New("not a DLPE1 container")
-	}
-	key, err := egressKey()
-	if err != nil {
-		return nil, err
-	}
+func openGCM(key, payload []byte, aad string) ([]byte, error) {
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, err
@@ -91,17 +80,64 @@ func decryptEgressBytes(wrapped []byte, aad string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	nonceSize := gcm.NonceSize()
-	rest := wrapped[len(egressWrapper):]
-	if len(rest) < nonceSize {
+	if len(payload) < gcm.NonceSize() {
 		return nil, errors.New("truncated container")
 	}
-	nonce, ct := rest[:nonceSize], rest[nonceSize:]
+	nonce, ct := payload[:gcm.NonceSize()], payload[gcm.NonceSize():]
 	var aadBytes []byte
 	if aad != "" {
 		aadBytes = []byte(aad)
 	}
 	return gcm.Open(nil, nonce, ct, aadBytes)
+}
+
+func encryptEgressBytes(data []byte, aad string) ([]byte, error) {
+	keyID, key, err := activeKeyIDAndDEK()
+	if err != nil {
+		return nil, err
+	}
+	body, err := sealGCM(key, data, aad)
+	if err != nil {
+		return nil, err
+	}
+	if keyID != "" {
+		out := append([]byte(egressWrapperV2), byte(len(keyID)))
+		out = append(out, []byte(keyID)...)
+		return append(out, body...), nil
+	}
+	out := append([]byte(egressWrapperV1), body...)
+	return out, nil
+}
+
+func decryptEgressBytes(wrapped []byte, aad string) ([]byte, error) {
+	if len(wrapped) < 5 {
+		return nil, errors.New("not a DLPE container")
+	}
+	magic := string(wrapped[:5])
+	switch magic {
+	case egressWrapperV1:
+		key, err := egressKey()
+		if err != nil {
+			return nil, err
+		}
+		return openGCM(key, wrapped[5:], aad)
+	case egressWrapperV2:
+		if len(wrapped) < 7 {
+			return nil, errors.New("truncated DLPE2 header")
+		}
+		klen := int(wrapped[5])
+		if len(wrapped) < 6+klen {
+			return nil, errors.New("truncated DLPE2 key id")
+		}
+		keyID := string(wrapped[6 : 6+klen])
+		key, err := resolveDEK(keyID)
+		if err != nil {
+			return nil, err
+		}
+		return openGCM(key, wrapped[6+klen:], aad)
+	default:
+		return nil, errors.New("not a DLPE container")
+	}
 }
 
 // replaceWithEncryptedContainer writes AES-256-GCM DLPE1 blob beside the path, removing plaintext when allowed.
