@@ -1,0 +1,24 @@
+# Squid forward proxy with ICAP REQMOD to dlpd (local lab).
+name: dlp-squid-icap
+services:
+  dlpd:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    command: ["sh", "-c", "cd services/dlpd && go run . -icap :1344 & sleep 2 && exec python3 -m dlp.cli serve --host 0.0.0.0 --port 8080"]
+    environment:
+      DLP_ENV: development
+      DLP_ICAP_ADDR: ":1344"
+      DLP_DATABASE_URL: sqlite:////tmp/dlp.sqlite3
+    ports:
+      - "1344:1344"
+      - "8080:8080"
+
+  squid:
+    image: ubuntu/squid:latest
+    volumes:
+      - ./squid.conf:/etc/squid/squid.conf:ro
+    ports:
+      - "3128:3128"
+    depends_on:
+      - dlpd
