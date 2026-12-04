@@ -26,10 +26,12 @@ upload *before* it completes requires an inline CASB / SWG (the network channel)
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 from ..idfile import groups_for
 from ..models import Action, Channel, ContentPart, Decision, DlpEvent, Visibility
+from . import im_slack, im_teams
 from .base import Connector, EnforcementResult
 
 SAAS = {"m365", "gworkspace", "box", "slack"}
@@ -121,18 +123,35 @@ class CloudConnector(Connector):
         "providers": CLOUD_PROVIDERS,
     }
 
-    def __init__(self, directory: dict[str, dict] | None = None):
+    def __init__(self, directory: dict[str, dict] | None = None, fixtures_dir: Path | None = None):
         super().__init__()
         self.directory = directory or {}
+        self.fixtures_dir = fixtures_dir
 
     def _normalize(self, raw: Any) -> list[DlpEvent]:
         if isinstance(raw, str):
+            if raw.strip() == "__slack_fixtures__":
+                return im_slack.ingest_raw("__fixtures__", self._fixtures_path(), self.directory)
+            if raw.strip() == "__teams_fixtures__":
+                return im_teams.ingest_raw("__fixtures__", self._fixtures_path(), self.directory)
             recs = [json.loads(l) for l in raw.splitlines() if l.strip()]
         elif isinstance(raw, dict):
             recs = [raw]
         else:
             recs = list(raw)
-        return [self._one(r) for r in recs]
+        out: list[DlpEvent] = []
+        for r in recs:
+            src = (r.get("source") or r.get("provider") or "").lower()
+            if src == "slack":
+                out.append(im_slack.event_from_record(r, self.directory))
+            elif src in ("teams", "m365_teams"):
+                out.append(im_teams.event_from_record(r, self.directory))
+            else:
+                out.append(self._one(r))
+        return out
+
+    def _fixtures_path(self) -> Path:
+        return self.fixtures_dir or Path("fixtures")
 
     @staticmethod
     def _part(f: dict | None, default_name: str) -> tuple[list[ContentPart], Visibility]:

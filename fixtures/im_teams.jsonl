@@ -1,0 +1,2 @@
+{"id": "tm-1", "ts": "2026-11-21T11:00:00Z", "source": "teams", "user": "alice@acme.example", "channel": "Proj-Finance", "tenant": "acme.sharepoint.com", "text": "shared CNIC 35202-1234567-1 externally", "external": true}
+{"id": "tm-2", "ts": "2026-11-21T12:00:00Z", "source": "teams", "user": "erin@acme.example", "channel": "Sales", "tenant": "acme.sharepoint.com", "text": "ok thanks", "external": false}

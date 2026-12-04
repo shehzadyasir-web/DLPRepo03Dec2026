@@ -79,7 +79,7 @@ class DlpService:
             Channel.NETWORK: NetworkConnector(self._load_json("identity/ip_user_map.json", {})),
             Channel.EMAIL: EmailConnector(policy_users),
             Channel.ENDPOINT: EndpointConnector(),
-            Channel.CLOUD: CloudConnector(policy_users),
+            Channel.CLOUD: CloudConnector(policy_users, Path(fixtures_dir)),
         }
         self.worker_id = f"{__import__('socket').gethostname()}:{__import__('os').getpid()}"
         self.policy_store_available = True
