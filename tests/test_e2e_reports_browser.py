@@ -33,6 +33,8 @@ def server(tmp_path_factory):
     from dlp.app import create_app
     from dlp.rbac import token_hash
     from conftest import USERS, CHANNEL_SCOPE
+    prev_legacy = os.environ.get("DLP_LEGACY_CONSOLE")
+    os.environ["DLP_LEGACY_CONSOLE"] = "1"
     tmp = tmp_path_factory.mktemp("e2e")
     users = {n: {"roles": r, "token_sha256": token_hash(f"tok-{n}"), **({"channels": CHANNEL_SCOPE[n]}
                                                                          if n in CHANNEL_SCOPE else {})}
@@ -51,6 +53,10 @@ def server(tmp_path_factory):
     t.start()
     yield f"http://127.0.0.1:{port}", app
     srv.shutdown()
+    if prev_legacy is None:
+        os.environ.pop("DLP_LEGACY_CONSOLE", None)
+    else:
+        os.environ["DLP_LEGACY_CONSOLE"] = prev_legacy
 
 
 @pytest.fixture(scope="module")
@@ -74,8 +80,8 @@ def page(browser):
 
 def login(page, base, who):
     page.goto(base + "/")
-    page.wait_for_load_state("networkidle")                  # auto-login from the session runs after /api/auth/config
-    if page.locator("#tabs:not([hidden])").count():          # session token from a previous login
+    page.wait_for_load_state("networkidle")
+    if page.locator("#tabs:not([hidden])").count():
         page.click("text=Sign out")
         page.wait_for_selector("#token", state="visible")
     page.fill("#token", f"tok-{who}")

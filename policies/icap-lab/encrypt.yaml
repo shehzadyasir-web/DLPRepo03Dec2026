@@ -1,0 +1,7 @@
+rules:
+  - id: R-ICAP-ENCRYPT
+    enabled: true
+    action: encrypt
+    channels: [network]
+    scope:
+      protocols: [https, http]

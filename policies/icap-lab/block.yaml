@@ -1,0 +1,7 @@
+rules:
+  - id: R-ICAP-BLOCK-PAN
+    enabled: true
+    action: block
+    channels: [network]
+    scope:
+      protocols: [https, http]

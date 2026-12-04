@@ -26,9 +26,17 @@ func networkIsolate(allowHosts []string, label string) error {
 		isolateLabel = label
 		return nil
 	}
-	// Production path: Windows Advanced Firewall (netsh) outbound block + per-host allows.
-	// Not a simulation — only DLPAGENT_ISOLATE_SIM=1 skips real firewall changes.
+	if err := applyWFPIsolation(allowHosts, label); err == nil {
+		isolateSim = false
+		isolateLabel = label
+		return nil
+	}
+	// Fallback: Windows Advanced Firewall (netsh) outbound block + per-host allows.
 	_ = networkUnisolateLocked()
+	return networkIsolateNetshHosts(allowHosts, label)
+}
+
+func networkIsolateNetshHosts(allowHosts []string, label string) error {
 	block := exec.Command("netsh", "advfirewall", "firewall", "add", "rule",
 		"name=DLP Agent block outbound", "dir=out", "action=block", "enable=yes", "group="+isolateRuleGroup)
 	if out, err := block.CombinedOutput(); err != nil {
@@ -46,7 +54,6 @@ func networkIsolate(allowHosts []string, label string) error {
 			return fmt.Errorf("netsh allow %s: %v %s", h, err, strings.TrimSpace(string(out)))
 		}
 	}
-	isolateSim = false
 	isolateLabel = label
 	return nil
 }

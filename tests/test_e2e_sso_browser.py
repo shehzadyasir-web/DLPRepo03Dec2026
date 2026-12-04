@@ -31,7 +31,8 @@ def stack(tmp_path_factory):
     tmp = tmp_path_factory.mktemp("sso")
     s = Settings.from_env({**os.environ, "DLP_OIDC_ISSUER": idp.issuer, "DLP_OIDC_CLIENT_ID": "dlp-console",
                            "DLP_OIDC_ROLE_MAP": json.dumps({"dlp-analyst": ["analyst"]}),
-                           "DLP_DATA_DIR": str(tmp), "DLP_USERS_FILE": str(tmp / "none.yaml")})   # SSO only
+                           "DLP_DATA_DIR": str(tmp), "DLP_USERS_FILE": str(tmp / "none.yaml"),
+                           "DLP_LEGACY_CONSOLE": "1"})   # SSO e2e targets legacy login chrome (#sso-login)
     app = create_app(f"sqlite:///{tmp / 'sso.sqlite3'}", settings=s)
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))

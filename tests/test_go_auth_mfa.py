@@ -34,8 +34,11 @@ def _post(base: str, path: str, body: dict, headers: dict | None = None) -> tupl
     data = json.dumps(body).encode()
     hdrs = {"Content-Type": "application/json", **(headers or {})}
     req = urllib.request.Request(base + path, data=data, headers=hdrs, method="POST")
-    with urllib.request.urlopen(req, timeout=10) as r:  # noqa: S310
-        return r.status, json.loads(r.read().decode())
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:  # noqa: S310
+            return r.status, json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read().decode())
 
 
 @pytest.fixture
@@ -104,7 +107,9 @@ def test_dlpd_enroll_and_verify(dlpd_auth):
     assert body["status"] == "mfa_required"
     mfa_tok = body["mfa_token"]
     import time as _time
-    code2 = mfamod.totp(start["secret"], at=_time.time() + 35)
+    # Next TOTP step (avoid replay of enroll code; stays within dlpd verify window +1).
+    next_step = int(_time.time()) // 30 + 1
+    code2 = mfamod.totp(start["secret"], at=next_step * 30 + 5)
     st, ver = _post(base, "/api/auth/mfa/verify", {"code": code2}, {"Authorization": f"Bearer {mfa_tok}"})
     assert st == 200
     assert ver.get("session_token", "").startswith("dlps_")

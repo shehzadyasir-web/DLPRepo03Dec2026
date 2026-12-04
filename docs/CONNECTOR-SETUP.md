@@ -43,18 +43,24 @@ Trigger: `python -m dlp.cli graph-collect` or cloud ingest marker `__teams_fixtu
 
 ## Google Workspace (Drive)
 
+Client module: `dlp/connectors/google_drive.py` (`DriveClient`) — JWT service account, domain-wide
+delegation (`DLP_GWS_SUBJECT`), Changes API pagination, per-file permission scan, and `429` backoff.
+
 | Variable | Purpose |
 |----------|---------|
 | `DLP_GWS_CLIENT_EMAIL` | Service account email |
 | `DLP_GWS_PRIVATE_KEY` | PEM private key (or path via `DLP_GWS_KEY_FILE`) |
 | `DLP_GWS_SUBJECT` | User to impersonate (domain-wide delegation) |
-| `DLP_GWS_DRIVE_IDS` | Shared drives or folders to watch |
+| `DLP_GWS_DRIVE_IDS` | Shared drives or folder/drive IDs for `changes.list` |
+| `DLP_GWS_DOMAIN` | Internal domain for external-share detection (default from subject) |
 
 **Google Cloud**
 
 1. IAM → Service accounts → create → key JSON.
 2. Admin console → Security → API controls → Domain-wide delegation → add client ID with scope `https://www.googleapis.com/auth/drive.readonly`.
 3. Map JSON fields to env vars above.
+
+Trigger: cloud ingest when credentials are set (`google_drive.ingest_live`), or call `DriveClient` from automation.
 
 ## Rate limits
 

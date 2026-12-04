@@ -381,7 +381,8 @@ def test_typed_card_number_in_script_handled_form_blocked(stack):
     pg.click("#go")
     pg.locator("[data-dlp-dialog=block]").wait_for(state="attached", timeout=15000)
     pg.locator("[data-dlp-dialog=block] button.primary").click()
-    pg.wait_for_timeout(800)
+    pg.locator("[data-dlp-dialog=block]").wait_for(state="detached", timeout=10000)
+    pg.wait_for_timeout(400)
     assert site.got("/jsform-submit", "5555") == [] and pg.inner_text("#st") == ""
     pg.fill("#msg", "Please call me back tomorrow")
     pg.click("#go")

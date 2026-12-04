@@ -28,7 +28,7 @@ def stack(tmp_path_factory):
     from dlp.config import Settings
     tmp = tmp_path_factory.mktemp("mfa")
     s = Settings.from_env({**os.environ, "DLP_ALLOW_STATIC_HUMAN_TOKENS": "0", "DLP_USERS_FILE": str(tmp / "none.yaml"),
-                           "DLP_DATA_DIR": str(tmp)})
+                           "DLP_DATA_DIR": str(tmp), "DLP_LEGACY_CONSOLE": "1"})
     app = create_app(f"sqlite:///{tmp / 'mfa.sqlite3'}", settings=s)
     svc, acc = app.config["SVC"], app.config["ACCOUNTS"]
     for ch, raw in svc.corpus():

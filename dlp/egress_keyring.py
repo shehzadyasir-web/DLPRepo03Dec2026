@@ -1,4 +1,9 @@
-"""Per-tenant data encryption keys (DEK) wrapped by a master key (KEK) for egress DLPE2 containers."""
+"""Per-tenant data encryption keys (DEK) wrapped by a master key (KEK) for egress DLPE2 containers.
+
+Local KEK: ``DLP_EGRESS_MASTER_KEY`` (or ``master`` in ``DLP_EGRESS_KEYRING_FILE``).
+Vault Transit: ``DLP_EGRESS_KEK_FROM=vault-transit:https://vault:8200/v1/transit#egress-dek`` with
+``VAULT_TOKEN`` — wrap/unwrap uses Transit encrypt/decrypt by key name.
+"""
 from __future__ import annotations
 
 import base64
@@ -49,15 +54,30 @@ class KeyRing:
     def __init__(self, path: Path | None = None):
         self.path = path or Path(os.environ.get("DLP_EGRESS_KEYRING_FILE", "data/egress_keyring.json"))
 
-    def _wrap(self, dek: bytes) -> str:
+    def _transit(self):
+        from .egress_vault_transit import load_transit_kek
+
+        return load_transit_kek()
+
+    def _wrap(self, dek: bytes, key_id: str = "") -> str:
+        vt = self._transit()
+        if vt is not None:
+            return "vault:" + vt.wrap(dek, key_id=key_id)
         kek = _master_bytes()
         nonce = secrets.token_bytes(12)
         ct = AESGCM(kek).encrypt(nonce, dek, b"egress-dek-wrap")
         return base64.b64encode(nonce + ct).decode()
 
-    def _unwrap(self, wrapped_b64: str) -> bytes:
+    def _unwrap(self, wrapped: str) -> bytes:
+        if wrapped.startswith("vault:"):
+            from .egress_vault_transit import load_transit_kek
+
+            vt = load_transit_kek()
+            if vt is None:
+                raise ValueError("DLP_EGRESS_KEK_FROM required to unwrap vault ciphertext")
+            return vt.unwrap(wrapped[6:])
         kek = _master_bytes()
-        raw = base64.b64decode(wrapped_b64)
+        raw = base64.b64decode(wrapped)
         return AESGCM(kek).decrypt(raw[:12], raw[12:], b"egress-dek-wrap")
 
     def load(self) -> dict[str, Any]:
@@ -85,7 +105,7 @@ class KeyRing:
         dk = dk or DataKey.generate()
         data = self.load()
         keys = data.setdefault("keys", {})
-        keys[dk.key_id] = {"wrapped": self._wrap(dk.material), "created_at": utcnow(), "retired": False}
+        keys[dk.key_id] = {"wrapped": self._wrap(dk.material, key_id=dk.key_id), "created_at": utcnow(), "retired": False}
         data["active_key_id"] = dk.key_id
         self.save(data)
         return dk
