@@ -282,6 +282,10 @@ ALTER TABLE agents ADD COLUMN IF NOT EXISTS update_status TEXT;
 ALTER TABLE agents ADD COLUMN IF NOT EXISTS update_detail TEXT;
 -- v12: console-mode vs installed-service as reported by the agent heartbeat (null = not reported)
 ALTER TABLE agents ADD COLUMN IF NOT EXISTS run_mode TEXT;
+-- v13: VDI golden-image enrollment dedupe
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS vdi_golden_image TEXT;
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS vdi_session_id TEXT;
+ALTER TABLE enrollment_tokens ADD COLUMN IF NOT EXISTS vdi_golden_image TEXT;
 -- v11: full-content evidence (opt-in, encrypted, short retention)
 CREATE TABLE IF NOT EXISTS incident_content (
   incident_seq BIGINT PRIMARY KEY,
