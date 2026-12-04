@@ -825,7 +825,9 @@ func (a *Agent) handleDecision(ev map[string]any, d *Decision, drv Drive, path s
 		return
 	}
 	action := "none"
-	if d.EffectiveAction == "block" || d.EffectiveAction == "quarantine" || d.Action == "block" || d.Action == "quarantine" {
+	if d.EffectiveAction == "encrypt" || d.Action == "encrypt" {
+		action = a.applyEncryptAtDest(path, ev, d)
+	} else if d.EffectiveAction == "block" || d.EffectiveAction == "quarantine" || d.Action == "block" || d.Action == "quarantine" {
 		if a.enforcing() && (d.EffectiveAction == "block" || d.EffectiveAction == "quarantine") {
 			sha, _ := ev["sha256"].(string)
 			action = a.quarantineVerified(path, sha, d.Rules, d.Incident)
@@ -844,6 +846,9 @@ func (a *Agent) handleDecision(ev map[string]any, d *Decision, drv Drive, path s
 			action = "simulated"
 			a.log.Printf("SIMULATED %s of %s (rules %v, incident %s, server mode %s, local enforcement %v)",
 				d.Action, path, d.Rules, d.Incident, d.Mode, a.cfg.EnforcementLocal)
+		}
+		if isBlockingVerdict(d.EffectiveAction) || isBlockingVerdict(d.Action) {
+			a.maybeViolationScreenshot(ev, d, &drv)
 		}
 	}
 	if a.afterEvent != nil {

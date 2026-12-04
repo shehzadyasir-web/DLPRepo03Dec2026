@@ -192,7 +192,8 @@ func (h *userHelper) handleFile(d Drive, p string) {
 	verdict := b.Effective(dec)
 	rec := map[string]any{"type": d.kind(), "destination": d.Destination, "file": filepath.Base(p),
 		"dst_path": filepath.ToSlash(p), "size": fi.Size, "sha256": fi.SHA256, "encrypted": fi.Encrypted,
-		"labels": fi.Labels, "ts": time.Now().UTC().Format(time.RFC3339), "local_rules": ruleIDs(dec.Rules),
+		"labels": fi.Labels, "user": currentUserUPN(), "ts": time.Now().UTC().Format(time.RFC3339),
+		"local_rules": ruleIDs(dec.Rules),
 		"local_verdict": verdict, "agent_policy_version": fmt.Sprint(b.PolicyVersion), "app": "user-helper"}
 	if fi.Text != nil {
 		rec["content"] = *fi.Text
@@ -201,7 +202,19 @@ func (h *userHelper) handleFile(d Drive, p string) {
 	}
 	rec["outcome"], rec["outcome_detail"] = "completed", "data reached "+d.Destination+" (verdict "+verdict+")"
 	switch verdict {
+	case "encrypt":
+		user, _ := rec["user"].(string)
+		if user == "" {
+			user = currentUserUPN()
+		}
+		if out, err := replaceWithEncryptedContainer(p, user); err == nil {
+			rec["outcome"], rec["outcome_detail"] = "encrypted", "replaced with encrypted container at "+out
+		} else {
+			rec["outcome_detail"] = "encrypt failed: " + err.Error()
+		}
+		h.finish(d, p, fi.SHA256, rec, false)
 	case "block", "quarantine", "block_override":
+		h.maybeHelperScreenshot(b, rec, dec.Rules, p, fi.SHA256)
 		h.finish(d, p, fi.SHA256, rec, true)
 	case "warn":
 		// Found on the pilot: while a warning waited for an answer (up to 120 s) the helper handled no other file,

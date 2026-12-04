@@ -111,6 +111,8 @@ func main() {
 		err = runUserHelper(stop)
 	case "version":
 		fmt.Printf("dlp-agent %s %s/%s\n", Version, runtime.GOOS, runtime.GOARCH)
+	case "decrypt":
+		err = cmdDecrypt(os.Args[2:])
 	default:
 		usage()
 		os.Exit(2)
@@ -131,7 +133,40 @@ usage:
   dlp-agent stop      [--code CODE]   maintenance stop (until next boot)
   dlp-agent upgrade                   replace the binary with this one (authorized IT groups/SYSTEM only)
   dlp-agent console                   run in the foreground (troubleshooting)
+  dlp-agent decrypt [-o OUT] [--user UPN] FILE.dlpenc   decrypt an egress AES-256-GCM container
 `, Version)
+}
+
+func cmdDecrypt(args []string) error {
+	fs := flag.NewFlagSet("decrypt", flag.ContinueOnError)
+	out := fs.String("o", "", "output path (default: stdout)")
+	user := fs.String("user", "", "user UPN used as AES-GCM AAD (default: current console user)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return errors.New("usage: dlp-agent decrypt [-o OUT] [--user UPN] FILE.dlpenc")
+	}
+	upn := *user
+	if upn == "" {
+		upn = consoleUser()
+	}
+	inPath := fs.Arg(0)
+	if *out == "" {
+		data, err := os.ReadFile(inPath)
+		if err != nil {
+			return err
+		}
+		base := filepath.Base(inPath)
+		aad := upn + ":" + strings.TrimSuffix(base, ".dlpenc")
+		plain, err := decryptEgressBytes(data, aad)
+		if err != nil {
+			return err
+		}
+		_, err = os.Stdout.Write(plain)
+		return err
+	}
+	return decryptEgressFile(inPath, *out, upn)
 }
 
 func cmdInstall(args []string) error {
