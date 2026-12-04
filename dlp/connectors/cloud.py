@@ -145,7 +145,9 @@ class CloudConnector(Connector):
         out: list[DlpEvent] = []
         for r in recs:
             src = (r.get("source") or r.get("provider") or "").lower()
-            if src == "slack":
+            # SaaS file share/upload events (cloud_events.jsonl) keep the legacy cloud shape;
+            # IM Discovery fixtures (text-only) use im_slack.event_from_record.
+            if src == "slack" and not r.get("file"):
                 out.append(im_slack.event_from_record(r, self.directory))
             elif src in ("teams", "m365_teams"):
                 out.append(im_teams.event_from_record(r, self.directory))

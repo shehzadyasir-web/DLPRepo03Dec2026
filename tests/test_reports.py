@@ -23,6 +23,8 @@ from conftest import POLICY, ROOT, principal
 
 FX = ROOT / "fixtures"
 DAY = "2026-11-20"
+# Fixed anchor so date-only report windows do not drift when tests run on another calendar day.
+REPORT_ANCHOR = dt.datetime(2026, 11, 21, 12, 0, 0, tzinfo=dt.timezone.utc)
 CARD = "4111111111111111"
 SERIAL = "4C530001230817"
 ACTION_RANK = ["allow", "alert", "quarantine", "block"]
@@ -76,7 +78,7 @@ def loaded(svc, P):
 
 
 def rep(svc, frm=DAY, to=DAY, channels=None, allowed=None):
-    return Reports(svc.store).summary(ReportParams.build(frm, to, channels, allowed))
+    return Reports(svc.store).summary(ReportParams.build(frm, to, channels, allowed, now=REPORT_ANCHOR))
 
 
 # ---------------------------------------------------------------------------- correctness
@@ -239,9 +241,12 @@ def test_status_change_sets_resolved_at(svc, loaded):
     assert svc.store.get(iid)["resolved_at"] is not None
 
 
-def test_coverage_gap_overlap(svc, P):
+def test_coverage_gap_overlap(svc, P, monkeypatch):
+    import dlp.store as store_mod
+
+    monkeypatch.setattr(store_mod, "utcnow", lambda: REPORT_ANCHOR.isoformat(timespec="seconds"))
     svc.set_connector_available(Channel.EMAIL, False, P("sam"), "gateway down")
-    today = dt.datetime.now(dt.timezone.utc).date().isoformat()
+    today = REPORT_ANCHOR.date().isoformat()
     r = rep(svc, today, today)
     assert [g["connector"] for g in r["coverage_gaps"]] == ["mail-gateway"]
     assert rep(svc, "2026-01-01", "2026-01-02")["coverage_gaps"] == []
@@ -261,7 +266,7 @@ def test_enforce_mode_counts_applied_actions(svc, P):
 
 # ---------------------------------------------------------------------------- CSV
 def test_incidents_csv_complete_and_batched(svc, loaded):
-    p = ReportParams.build(DAY, DAY, None, None)
+    p = ReportParams.build(DAY, DAY, None, None, now=REPORT_ANCHOR)
     rows = list(csv.reader(io.StringIO("".join(Reports(svc.store).incidents_csv(p)))))
     n = oracle()["incidents"]
     assert rows[0] == Reports.INCIDENT_CSV_COLS and len(rows) - 1 == n
@@ -277,7 +282,7 @@ def test_csv_formula_injection_neutralized(svc, P):
         svc.ingest(Channel.NETWORK, json.dumps(
             {"source": "proxy", "id": f"X-{i}", "ts": "2026-11-20T08:00:00Z", "user": user, "method": "POST",
              "host": "files.personal-cloud.example", "body": CARD, "bytes_out": 16}), P("svc"))
-    p = ReportParams.build(DAY, DAY, None, None)
+    p = ReportParams.build(DAY, DAY, None, None, now=REPORT_ANCHOR)
     rows = list(csv.reader(io.StringIO("".join(Reports(svc.store).incidents_csv(p)))))
     users = [r[5] for r in rows[1:]]
     assert len(users) == 4 and all(u.startswith("'") for u in users)
@@ -296,7 +301,7 @@ def test_summary_csv_round_trips_totals(svc, loaded):
 
 
 def test_reports_never_contain_evidence(svc, loaded):
-    p = ReportParams.build(DAY, DAY, None, None)
+    p = ReportParams.build(DAY, DAY, None, None, now=REPORT_ANCHOR)
     blob = json.dumps(rep(svc)) + "".join(Reports(svc.store).incidents_csv(p)) + \
         Reports(svc.store).summary_csv(rep(svc))
     for secret in (CARD, "5555555555554444", SERIAL, SERIAL.lower(), "AKIAIOSFODNN7EXAMPLE", "FIN-BKP-7",
