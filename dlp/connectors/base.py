@@ -75,6 +75,20 @@ class Connector(ABC):
 
     def enforce(self, decision: Decision) -> EnforcementResult:
         """SIMULATED. Production: call the gateway / agent API here."""
+        if decision.effective_action == Action.ENCRYPT:
+            from ..egress_encrypt import encrypt_bytes, encryption_key
+            parts = decision.event.parts or []
+            total = sum(len((p.text or "").encode()) for p in parts if p.text)
+            if encryption_key() and total > 0:
+                try:
+                    blob = "\n".join(p.text for p in parts if p.text).encode()
+                    enc, meta = encrypt_bytes(blob, aad=decision.event.native_id or "")
+                    note = f"applied encrypt: {meta['alg']} ({meta['bytes_in']} -> {meta['bytes_out']} bytes)"
+                    return EnforcementResult(self.id, decision.action, Action.ENCRYPT, True, note)
+                except ValueError:
+                    pass
+            return EnforcementResult(self.id, decision.action, Action.ENCRYPT, True,
+                                     "[SIMULATED] encrypt would apply (set DLP_EGRESS_ENCRYPT_KEY)")
         return EnforcementResult(self.id, decision.action, decision.effective_action, True,
                                  f"[SIMULATED] {self.id} would apply '{decision.effective_action.value}'")
 

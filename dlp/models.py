@@ -28,11 +28,12 @@ class Action(str, Enum):
     JUSTIFY = "justify"              # user must type a business justification to continue
     BLOCK_OVERRIDE = "block_override"  # blocked unless the user enters an IT-issued override code
     QUARANTINE = "quarantine"
+    ENCRYPT = "encrypt"              # re-wrap payload before egress (AES-256-GCM)
     BLOCK = "block"                  # blocked, no override
 
     @property
     def rank(self) -> int:
-        return ["allow", "alert", "warn", "justify", "block_override", "quarantine", "block"].index(self.value)
+        return ["allow", "alert", "warn", "justify", "encrypt", "block_override", "quarantine", "block"].index(self.value)
 
 
 class Severity(str, Enum):

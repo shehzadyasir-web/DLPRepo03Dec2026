@@ -472,14 +472,14 @@ class Policy:
 
 # What each (simulated) enforcement point can do. Production values depend on the integration.
 CHANNEL_CAPABILITIES: dict[Channel, set[Action]] = {
-    Channel.NETWORK: {Action.ALLOW, Action.ALERT, Action.BLOCK},
-    Channel.EMAIL: {Action.ALLOW, Action.ALERT, Action.QUARANTINE, Action.BLOCK},
+    Channel.NETWORK: {Action.ALLOW, Action.ALERT, Action.ENCRYPT, Action.BLOCK},
+    Channel.EMAIL: {Action.ALLOW, Action.ALERT, Action.ENCRYPT, Action.QUARANTINE, Action.BLOCK},
     # endpoint agent + browser extension: coaching actions are applied on the PC (agent/localpolicy.go)
-    Channel.ENDPOINT: {Action.ALLOW, Action.ALERT, Action.WARN, Action.JUSTIFY, Action.BLOCK_OVERRIDE,
+    Channel.ENDPOINT: {Action.ALLOW, Action.ALERT, Action.WARN, Action.JUSTIFY, Action.ENCRYPT, Action.BLOCK_OVERRIDE,
                        Action.QUARANTINE, Action.BLOCK},
     # API-mode remediation after the fact: block = revoke link / re-apply public-access block / remove
     # external access; quarantine = move to a restricted quarantine location.
-    Channel.CLOUD: {Action.ALLOW, Action.ALERT, Action.QUARANTINE, Action.BLOCK},
+    Channel.CLOUD: {Action.ALLOW, Action.ALERT, Action.ENCRYPT, Action.QUARANTINE, Action.BLOCK},
 }
 
 

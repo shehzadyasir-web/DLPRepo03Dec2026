@@ -221,7 +221,7 @@ type LocalDecision struct {
 	Reason        string       `json:"reason,omitempty"`
 }
 
-var actionRank = map[string]int{"allow": 0, "alert": 1, "warn": 2, "justify": 3, "block_override": 4, "quarantine": 5, "block": 6}
+var actionRank = map[string]int{"allow": 0, "alert": 1, "warn": 2, "justify": 3, "encrypt": 4, "block_override": 5, "quarantine": 6, "block": 7}
 
 // enrichScopeAttrs sets policy scope attributes for local evaluation (mirrors dlp/event_scope.py).
 func enrichScopeAttrs(ev *LocalEvent) {
