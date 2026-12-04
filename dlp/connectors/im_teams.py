@@ -59,8 +59,11 @@ def load_fixture_lines(fixtures_dir: Path) -> list[dict]:
 
 
 def ingest_raw(raw: Any, fixtures_dir: Path, directory: dict[str, dict] | None = None) -> list[DlpEvent]:
+    if live_configured() and (raw in (None, "", b"") or (isinstance(raw, str) and raw.strip() == "__live__")):
+        from .graph_im import ingest_live
+        return ingest_live(directory)
     if live_configured():
-        raise ConnectorUnavailable("Teams live Graph ingest not wired here (unset DLP_GRAPH_* to use fixtures)")
+        raise ConnectorUnavailable("Teams live ingest needs raw '__live__' or unset DLP_GRAPH_* for fixtures")
     if raw in (None, "", b""):
         recs = load_fixture_lines(fixtures_dir)
     elif isinstance(raw, str) and raw.strip() == "__fixtures__":

@@ -61,8 +61,11 @@ def load_fixture_lines(fixtures_dir: Path) -> list[dict]:
 
 
 def ingest_raw(raw: Any, fixtures_dir: Path, directory: dict[str, dict] | None = None) -> list[DlpEvent]:
+    if live_configured() and (raw in (None, "", b"") or (isinstance(raw, str) and raw.strip() == "__live__")):
+        from .slack_api import ingest_live
+        return ingest_live(directory)
     if live_configured():
-        raise ConnectorUnavailable("Slack live Discovery API not wired in prototype (unset DLP_SLACK_BOT_TOKEN to simulate)")
+        raise ConnectorUnavailable("Slack live ingest needs raw '__live__' or unset DLP_SLACK_BOT_TOKEN for fixtures")
     if raw in (None, "", b""):
         recs = load_fixture_lines(fixtures_dir)
     elif isinstance(raw, str) and raw.strip() == "__fixtures__":
