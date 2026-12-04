@@ -3,7 +3,7 @@
 **Product:** SmartDLP (this repository). Status vocabulary matches `docs/FEATURE-MATRIX.md`  
 (Verified, Verified (sim), Partial, Blocked, Not implemented).  
 **Privacy:** keystroke logging, face recognition, screen-photo detection, watermarking → **out of scope** (PDPA).  
-**Phase 2** is queued; owner sign-off before implementation starts.
+**Phase 2** is **in progress** (stacked on `cursor/phase1-complete-709a` @ `f003a01`). Do not merge until owner sign-off.
 
 ## Phase summary
 
@@ -11,7 +11,7 @@
 |-------|--------|----------|
 | **0** (in flight) | Console restyle, dlpd migration, Overview risk/compliance | PR [#9](https://github.com/shehzadyasir-web/DLPRepo03Dec2026/pull/9), [#10](https://github.com/shehzadyasir-web/DLPRepo03Dec2026/pull/10) |
 | **1** (this doc) | Parity with mid-market DLP table stakes | Stack through `cursor/phase1-stack-709a`; **real enforcement + response + Linux/macOS** on `cursor/phase1-complete-709a` |
-| **2** | Advanced data discovery & CASB | Deferred |
+| **2** | Advanced data discovery, CASB, UEBA, VDI | Branches `cursor/phase2-*-709a` (chained); integration target `cursor/phase2-stack-709a` |
 
 ## Phase 1 themes → PR stack (after #10)
 
@@ -121,9 +121,41 @@ All items ship on the integration branch; **do not merge** until owner sign-off 
 
 ---
 
-## Phase 2 (queued — do not start until owner approves)
+## Phase 2 (advanced discovery & CASB)
 
-Shadow copy + full-text search; screenshot on violation; Teams/IM interception; fingerprinting / EDM / IDM; encryption on egress; UEBA baselines; VDI; network inspection; CASB.
+**Base:** `cursor/phase1-complete-709a` (`f003a01`). **Branch chain (newest stacks on previous):**
+
+| # | Theme | Branch | Comparison sheet row |
+|---|--------|--------|----------------------|
+| 0 | Roadmap & matrix | `cursor/phase2-roadmap-709a` | (this section) |
+| 1 | Fingerprinting / EDM / IDM | `cursor/phase2-edm-709a` | **Exact Data Match**, **document fingerprint** (Scopd/Symantec/Forti “indexed records”, “partial document match”) |
+| 2 | Encryption on egress | `cursor/phase2-encrypt-709a` | **Encrypt before transfer** (USB/cloud/email egress protection) |
+| 3 | Shadow copy + search | `cursor/phase2-shadow-search-709a` | **Forensic copy**, **eDiscovery-style search** (opt-in, PDPA) |
+| 4 | Screenshot on violation | `cursor/phase2-screenshot-709a` | **Screen capture on block** (competitor “evidence snapshot”; **not** continuous screen monitoring) |
+| 5 | UEBA | `cursor/phase2-ueba-709a` | **User behavior analytics**, **risk scoring** (Forcepoint/Acronis UEBA row) |
+| 6 | IM / Teams / Slack | `cursor/phase2-im-709a` | **Collaboration DLP** (Teams, Slack, IM) |
+| 7 | CASB / SaaS | `cursor/phase2-casb-709a` | **CASB**, **SaaS posture** (M365, Google Drive public exposure) |
+| 8 | Network ICAP | `cursor/phase2-icap-709a` | **Network DLP**, **ICAP/SWG integration** |
+| 9 | VDI | `cursor/phase2-vdi-709a` | **VDI/Citrix/AVD** non-persistent endpoints |
+
+**PDPA (unchanged):** no keystroke logging, face recognition, screen-photo detection, or watermarking. Shadow copy, screenshots, and full-text search default **off** and are policy-gated with RBAC + audit.
+
+### Phase 2 feature matrix (sheet → delivery)
+
+| Competitor capability | Phase 2 item | Target status |
+|----------------------|--------------|---------------|
+| Customer record / column fingerprint (hashed EDM) | 1 | Admin upload; salted hashes only on server |
+| Document fingerprint + partial match | 1 | Chunk-hash similarity threshold |
+| Encrypt sensitive file on USB / share / cloud egress | 2 | Policy action `encrypt`; key via `DLP_EGRESS_ENCRYPT_KEY` / KMS doc |
+| Retain encrypted violation copy + investigator search | 3 | `shadow_copy_on_violation`; `/api/search` |
+| Screenshot at violation moment only | 4 | `screenshot_on_violation`; max size + retention |
+| Baselines, anomalies, risk uplift | 5 | `dlp/ueba.py` → Overview risk components |
+| Microsoft Teams / Slack message & file scan | 6 | Graph + Slack Events; **sim** without creds |
+| M365 / Google Drive exposure scan | 7 | API collectors; **sim** without creds |
+| ICAP REQMOD/RESPMOD for HTTP uploads | 8 | `dlpd` ICAP listener + policy evaluate |
+| Non-persistent VDI agent enrollment | 9 | Golden-image token + agent id dedupe |
+
+See also `docs/PHASE2-PRIVACY.md` (when present) for shadow copy / screenshot defaults.
 
 ---
 
