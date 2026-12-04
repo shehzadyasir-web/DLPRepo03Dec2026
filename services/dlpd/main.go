@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"dlp.services/dlpd/internal/console"
+	"dlp.services/dlpd/internal/icap"
 	"dlp.services/dlpd/internal/mgmt"
 )
 
@@ -38,6 +39,17 @@ func main() {
 		}
 		if console.Register(mux, "", findLegacyWeb()) {
 			log.Printf("console static UI enabled")
+		}
+		if icapAddr := strings.TrimSpace(os.Getenv("DLP_ICAP_ADDR")); icapAddr != "" {
+			pol := []byte("rules: []\n")
+			if b, err := os.ReadFile(os.Getenv("DLP_ICAP_POLICY")); err == nil && len(b) > 0 {
+				pol = b
+			}
+			go func() {
+				if err := icap.ListenAndServe(icapAddr, pol); err != nil {
+					log.Printf("icap server: %v", err)
+				}
+			}()
 		}
 		log.Printf("dlpd listening on %s (management API + worker)", *addr)
 		log.Fatal(http.ListenAndServe(*addr, mux))
