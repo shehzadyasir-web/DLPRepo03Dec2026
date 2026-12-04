@@ -373,6 +373,12 @@ textarea {
   gap: 16px;
   margin-bottom: 16px;
 }
+.health-kpi-row .kpi-tile {
+  min-height: 108px;
+}
+.health-kpi-row .kpi-value {
+  font-size: 28px;
+}
 .trend-pill {
   display: inline-block;
   font-size: 12px;

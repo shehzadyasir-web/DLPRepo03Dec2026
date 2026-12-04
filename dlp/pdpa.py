@@ -9,6 +9,8 @@ import csv
 import io
 from typing import Any
 
+from .compliance_evidence import summarize
+from .pci import PASS, FAIL, ACTION, INFO
 from .store import utcnow
 
 ACT = "Personal Data Protection Act 2010 (Act 709)"
@@ -68,17 +70,18 @@ def report(svc, store, settings, allowed: list[str] | None, notifier=None) -> di
         modes = "; ".join(channels)
 
     notify_desc = "No outbound alert integration configured."
+    nst: dict = {}
     if notifier is not None:
-        st = notifier.status()
+        nst = notifier.status()
         bits = []
-        if st.get("siem"):
-            bits.append(f"SIEM ({st['siem']})")
-        if st.get("webhook"):
-            bits.append(f"webhook ({st['webhook']})")
-        if st.get("email_recipients"):
-            bits.append(f"e-mail ({st['email_recipients']} recipient(s))")
+        if nst.get("siem"):
+            bits.append(f"SIEM ({nst['siem']})")
+        if nst.get("webhook"):
+            bits.append(f"webhook ({nst['webhook']})")
+        if nst.get("email_recipients"):
+            bits.append(f"e-mail ({nst['email_recipients']} recipient(s))")
         notify_desc = (
-            f"Alert channels: {', '.join(bits)}; minimum severity {st.get('alert_min_severity', 'medium')}."
+            f"Alert channels: {', '.join(bits)}; minimum severity {nst.get('alert_min_severity', 'medium')}."
             if bits
             else "Notifier loaded but no SIEM, webhook or e-mail destination is set."
         )
@@ -120,6 +123,33 @@ def report(svc, store, settings, allowed: list[str] | None, notifier=None) -> di
          "Cloud and network channels record destination metadata for review.",
          "Document cross-border transfers, safeguards and vendor contracts for off-shore processing."),
     ]
+    audit_ok, _, _ = store.verify_audit_chain()
+    raw = [dict(zip(CONTROL_FIELDS, row)) for row in controls]
+    scored = []
+    for c in raw:
+        ref = c["reference"]
+        if ref == "PDPA s.9":
+            st = PASS if settings.require_mfa and audit_ok and modes else ACTION
+        elif ref == "PDPA s.7":
+            st = PASS if policy and not stale else ACTION
+        elif ref == "PDPA s.10":
+            st = PASS if min_retention >= 365 else ACTION
+        elif ref == "PDPA s.40":
+            st = PASS if personal_rules else ACTION
+        elif ref == "PDPA s.44A":
+            has_notify = bool(nst.get("siem") or nst.get("webhook") or nst.get("email_recipients"))
+            if open_critical > 0:
+                st = FAIL
+            elif has_notify:
+                st = PASS
+            else:
+                st = ACTION
+        elif ref == "PDPA s.129":
+            st = PASS if pci.get("pan_evidence", "masked") in ("masked", "truncated") else ACTION
+        else:
+            st = INFO
+        scored.append({**c, "status": st, "title": c["topic"], "evidence": c["application_evidence"]})
+    summary = summarize(scored)
     return {
         "framework": ACT,
         "amendment_note": AMENDMENT,
@@ -127,7 +157,8 @@ def report(svc, store, settings, allowed: list[str] | None, notifier=None) -> di
         "source": PDPC_GUIDE,
         "policy_version": policy.version if policy else None,
         "policy_state": ("unavailable" if not policy else "cached" if stale else "current"),
-        "controls": [dict(zip(CONTROL_FIELDS, row)) for row in controls],
+        "controls": scored,
+        "summary": summary,
         "disclaimer": (
             "Evidence to support a PDPA programme for licensed financial institutions in Malaysia. "
             "This is not legal advice or a compliance attestation. RMiT and PCI DSS reports remain separate."

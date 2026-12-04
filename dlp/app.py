@@ -585,6 +585,28 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
             return deny(404, "no captured content (capture disabled for this incident, or expired)")
         return jsonify(parts=parts, info=store.content_info(iid))
 
+    @app.get("/api/detectors/builtin")
+    @auth("policy.read")
+    def builtin_detectors():
+        from .detectors import BUILTIN, DATA_CLASS
+
+        conf = {
+            "credit_card": "high", "track_data": "high", "card_verification": "high", "pin_data": "high",
+            "my_mykad": "high", "us_ssn": "high", "pk_cnic": "high", "credentials": "medium",
+            "crypto_wallet": "medium", "customer_records": "medium",
+        }
+        items = [
+            {"name": name, "type": DATA_CLASS.get(name, "general"), "confidence": conf.get(name, "medium"), "enabled": True}
+            for name in sorted(BUILTIN)
+        ]
+        return jsonify(items=items)
+
+    @app.get("/api/search/policy")
+    @auth("incident.read")
+    def search_policy():
+        pol, _ = svc.policy_service.current()
+        return jsonify(enabled=bool((pol.search or {}).get("enabled") if pol else False))
+
     @app.get("/api/search")
     @auth("evidence.reveal")
     def investigator_search():
@@ -1183,7 +1205,7 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     @app.get("/api/compliance/rmit")
     @auth("compliance.read")
     def compliance_rmit():
-        return jsonify(rmit.report(svc, g.principal.channels))
+        return jsonify(rmit.report(svc, g.principal.channels, store=store))
 
     @app.get("/api/compliance/pdpa")
     @auth("compliance.read")
@@ -1205,7 +1227,7 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     def compliance_rmit_csv():
         if not g.principal.can("report.export"):
             return deny(403, "missing permission report.export", "report.export")
-        evidence = rmit.report(svc, g.principal.channels)
+        evidence = rmit.report(svc, g.principal.channels, store=store)
         store.audit(g.principal.username, "report.export", "bnm-rmit-evidence.csv")
         return Response(rmit.to_csv(evidence), mimetype="text/csv", headers={
             "Content-Disposition": f'attachment; filename="bnm-rmit-evidence-{evidence["generated_at"][:10]}.csv"'})
@@ -1306,13 +1328,30 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     def load_fixtures():
         if not dev_only():
             return jsonify(error="not found"), 404
+        from .dev_seed import seed_demo_agents, seed_demo_edm
+        from .fixture_rebase import rebase_corpus_item
+        from .fixtures import load_corpus
+
+        b = body() or {}
+        rebase = b.get("rebase_timestamps")
+        if rebase is None:
+            rebase = os.environ.get("DLP_FIXTURE_REBASE", "1") != "0"
+
         out = {}
-        for ch, raw in svc.corpus():
+        for ch, raw in load_corpus(svc.fixtures_dir):
+            if rebase:
+                raw = rebase_corpus_item(ch, raw)
             r = svc.ingest(ch, raw, SYSTEM)
             out[ch.value] = {k: r.get(k) for k in ("status", "events", "incidents", "duplicates", "allowed",
                                                    "buffered")}
-        store.audit(g.principal.username, "dev.load_fixtures", None,
-                    **{k: len(v.get("incidents") or []) for k, v in out.items()})
+        out["demo_agents"] = seed_demo_agents(agents)
+        try:
+            out["demo_edm"] = seed_demo_edm(edm, g.principal.username)
+        except Exception as ex:  # noqa: BLE001
+            out["demo_edm_error"] = str(ex)
+        inc_by_ch = {k: v.get("incidents") for k, v in out.items() if isinstance(v, dict) and "incidents" in v}
+        store.audit(g.principal.username, "dev.load_fixtures", None, channels=inc_by_ch,
+                    demo_agents=out.get("demo_agents"), demo_edm=out.get("demo_edm"))
         return jsonify(out)
 
     return app

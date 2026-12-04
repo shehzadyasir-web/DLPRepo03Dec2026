@@ -19,6 +19,9 @@ from cryptography.fernet import Fernet
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+# Synthetic corpus is anchored on 2026-11-20; keep that for deterministic tests.
+os.environ.setdefault("DLP_FIXTURE_REBASE", "0")
+
 from dlp.db import Database  # noqa: E402
 from dlp.rbac import Principal, token_hash  # noqa: E402
 from dlp.service import DlpService  # noqa: E402

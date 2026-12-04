@@ -91,7 +91,13 @@ def test_keyset_pagination(client, H, loaded):
         cursor = r["next_cursor"]
         if not cursor:
             break
-    total = sum(v["incidents"].__len__() for v in loaded.values())
+    def _fixture_incidents(entry):
+        if not isinstance(entry, dict) or "incidents" not in entry:
+            return 0
+        n = entry["incidents"]
+        return len(n) if isinstance(n, list) else int(n)
+
+    total = sum(_fixture_incidents(v) for v in loaded.values())
     assert len(seen) == len(set(seen)) == total
 
 

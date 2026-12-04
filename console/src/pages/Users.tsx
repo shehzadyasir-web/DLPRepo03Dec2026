@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
+import { Line, LineChart, ResponsiveContainer, Tooltip, YAxis } from "recharts";
 import PageHeader from "../components/PageHeader";
 import { relativeTime } from "../lib/format";
 import { api } from "../api";
@@ -14,6 +15,19 @@ type UserRow = {
   locked: boolean;
   must_change_password?: boolean;
   last_login?: string;
+  last_login_at?: string;
+};
+
+type UebaProfile = {
+  peer_group?: string;
+  baseline_source?: string;
+  cold_start?: boolean;
+  anomaly_score?: number;
+  risk_uplift?: number;
+  baseline?: { avg_daily_incidents?: number; off_hour_ratio?: number; known_destinations?: number };
+  current?: { incidents_24h?: number; off_hour_ratio?: number; new_destinations?: number };
+  factors?: { volume?: number; off_hours?: number; new_destinations?: number };
+  sparkline?: { day: string; count: number }[];
 };
 
 export default function UsersPage() {
@@ -24,13 +38,13 @@ export default function UsersPage() {
   const [username, setUsername] = useState("");
   const [channels, setChannels] = useState("");
   const [uebaUser, setUebaUser] = useState<string | null>(null);
-  const [uebaDetail, setUebaDetail] = useState<Record<string, unknown> | null>(null);
+  const [uebaDetail, setUebaDetail] = useState<UebaProfile | null>(null);
 
   async function loadUeba(u: string) {
     setUebaUser(u);
     setUebaDetail(null);
-  try {
-      setUebaDetail(await api<Record<string, unknown>>(`/api/ueba/user/${encodeURIComponent(u)}`));
+    try {
+      setUebaDetail(await api<UebaProfile>(`/api/ueba/user/${encodeURIComponent(u)}`));
     } catch (e) {
       setErr(e instanceof Error ? e.message : "UEBA load failed");
     }
@@ -91,6 +105,11 @@ export default function UsersPage() {
     return <span className="pill high">not enrolled</span>;
   }
 
+  function lastLogin(u: UserRow) {
+    const t = u.last_login || u.last_login_at;
+    return t ? relativeTime(t) : "—";
+  }
+
   return (
     <div>
       <PageHeader title="Users & MFA" description="Mandatory TOTP for every console session. Admins may reset MFA, not disable it globally." />
@@ -128,7 +147,7 @@ export default function UsersPage() {
               <tr key={u.username}>
                 <td>{u.username}</td>
                 <td className="muted">{u.roles.join(", ")}</td>
-                <td className="muted">{u.last_login ? relativeTime(u.last_login) : "—"}</td>
+                <td className="muted">{lastLogin(u)}</td>
                 <td>{mfaPill(u)}</td>
                 <td>{u.disabled ? <span className="pill high">disabled</span> : u.locked ? <span className="pill medium">locked</span> : <span className="pill status-active">active</span>}</td>
                 <td style={{ whiteSpace: "nowrap" }}>
@@ -143,14 +162,83 @@ export default function UsersPage() {
         </table>
       </div>
       {uebaUser && (
-        <div className="card" style={{ marginTop: 16 }}>
-          <h3 className="card-title">UEBA — {uebaUser}</h3>
-          {!uebaDetail ? (
-            <p className="muted">Loading…</p>
-          ) : (
-            <pre style={{ whiteSpace: "pre-wrap", fontSize: 13 }}>{JSON.stringify(uebaDetail, null, 2)}</pre>
-          )}
-          <button type="button" className="secondary" onClick={() => { setUebaUser(null); setUebaDetail(null); }}>Close</button>
+        <UebaPanel
+          user={uebaUser}
+          detail={uebaDetail}
+          onClose={() => { setUebaUser(null); setUebaDetail(null); }}
+        />
+      )}
+    </div>
+  );
+}
+
+function UebaPanel({ user, detail, onClose }: { user: string; detail: UebaProfile | null; onClose: () => void }) {
+  const score = detail?.anomaly_score ?? detail?.risk_uplift ?? 0;
+  const pct = Math.min(100, Math.max(0, score));
+  return (
+    <div className="card" style={{ marginTop: 16 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <h3 className="card-title" style={{ margin: 0 }}>UEBA — {user}</h3>
+        <button type="button" className="secondary" onClick={onClose}>Close</button>
+      </div>
+      {!detail ? (
+        <p className="muted">Loading…</p>
+      ) : (
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(200px, 280px) 1fr", gap: 20, marginTop: 16 }}>
+          <div>
+            <p className="muted" style={{ fontSize: 12 }}>Anomaly score</p>
+            <div className="kpi-value tabular">{pct.toFixed(1)}</div>
+            <svg viewBox="0 0 120 64" width="100%" height={72} aria-hidden>
+              <path
+                d={`M 10 54 A 50 50 0 ${pct > 50 ? 1 : 0} 1 ${10 + (pct / 100) * 100} ${54 - Math.sin((pct / 100) * Math.PI) * 48}`}
+                fill="none"
+                stroke="#5e15d4"
+                strokeWidth="8"
+                strokeLinecap="round"
+              />
+            </svg>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+              {detail.cold_start ? <span className="pill medium">cold start</span> : <span className="pill status-active">warmed baseline</span>}
+              <span className="pill low">peer: {detail.peer_group || "—"}</span>
+              <span className="pill low">source: {detail.baseline_source}</span>
+            </div>
+          </div>
+          <div>
+            <table className="grid" style={{ marginBottom: 12 }}>
+              <thead>
+                <tr>
+                  <th />
+                  <th>Baseline</th>
+                  <th>Current (24h)</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Volume</td>
+                  <td className="muted tabular">{detail.baseline?.avg_daily_incidents ?? "—"} / day</td>
+                  <td className="tabular">{detail.current?.incidents_24h ?? "—"} incidents</td>
+                </tr>
+                <tr>
+                  <td>Off-hours ratio</td>
+                  <td className="muted tabular">{detail.baseline?.off_hour_ratio ?? "—"}</td>
+                  <td className="tabular">{detail.current?.off_hour_ratio ?? "—"}</td>
+                </tr>
+                <tr>
+                  <td>New destinations</td>
+                  <td className="muted tabular">{detail.baseline?.known_destinations ?? "—"} known</td>
+                  <td className="tabular">{detail.current?.new_destinations ?? "—"} new</td>
+                </tr>
+              </tbody>
+            </table>
+            <p className="muted" style={{ fontSize: 12 }}>Activity (14 days)</p>
+            <ResponsiveContainer width="100%" height={100}>
+              <LineChart data={detail.sparkline || []}>
+                <YAxis hide allowDecimals={false} />
+                <Tooltip />
+                <Line type="monotone" dataKey="count" stroke="#5e15d4" dot={false} strokeWidth={2} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
         </div>
       )}
     </div>

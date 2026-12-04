@@ -6,6 +6,13 @@ import { Me, api } from "../api";
 import { can } from "../lib/perm";
 import { highlightMatch } from "../lib/redact";
 
+type BuiltinDetector = {
+  name: string;
+  type: string;
+  confidence: string;
+  enabled: boolean;
+};
+
 type CustomRule = {
   id: string;
   name: string;
@@ -18,16 +25,11 @@ type CustomRule = {
 };
 
 const RULE_TYPES = ["regex", "keywords", "file_type", "data_id"];
-const PACKS = [
-  { id: "pci", name: "PCI card data", desc: "PAN, track, CVV patterns", chips: ["PAN", "Luhn", "CVV"] },
-  { id: "pdpa", name: "Malaysian NRIC / PDPA", desc: "National ID and residency identifiers", chips: ["NRIC", "PDPA"] },
-  { id: "secrets", name: "Secrets & API keys", desc: "High-entropy tokens in text", chips: ["AWS", "GitHub", "Slack"] },
-];
-
 export default function DetectionPage({ me }: { me: Me }) {
   const [catalog, setCatalog] = useState<CustomRule[]>([]);
   const [tab, setTab] = useState<"rules" | "detectors" | "edm">("rules");
   const [edmItems, setEdmItems] = useState<{ id: string; name: string; kind: string; hash_count?: number; chunk_count?: number }[]>([]);
+  const [builtin, setBuiltin] = useState<BuiltinDetector[]>([]);
   const [builderOpen, setBuilderOpen] = useState(false);
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
@@ -39,6 +41,8 @@ export default function DetectionPage({ me }: { me: Me }) {
       setCatalog(cr.items || []);
       const ed = await api<{ items: typeof edmItems }>("/api/edm/indexes");
       setEdmItems(ed.items || []);
+      const det = await api<{ items: BuiltinDetector[] }>("/api/detectors/builtin");
+      setBuiltin(det.items || []);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Failed to load rules");
     }
@@ -76,7 +80,7 @@ export default function DetectionPage({ me }: { me: Me }) {
       {tab === "edm" ? (
         <EdmPanel me={me} items={edmItems} onDone={() => { setMsg("EDM index updated"); reload(); }} />
       ) : tab === "detectors" ? (
-        <motionPacks />
+        <BuiltinDetectors items={builtin} />
       ) : (
         <div className="card table-wrap">
           <table className="grid">
@@ -132,26 +136,36 @@ export default function DetectionPage({ me }: { me: Me }) {
   );
 }
 
-function motionPacks() {
-  return (
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))", gap: 16 }}>
-      {PACKS.map((p) => (
-        <motionPackCard key={p.id} p={p} />
-      ))}
-    </div>
-  );
-}
-
-function motionPackCard({ p }: { p: (typeof PACKS)[0] }) {
-  return (
-    <div className="card">
-      <h3 className="card-title">{p.name}</h3>
-      <p className="muted">{p.desc}</p>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
-        {p.chips.map((c) => (
-          <span key={c} className="pill low">{c}</span>
-        ))}
+function BuiltinDetectors({ items }: { items: BuiltinDetector[] }) {
+  if (!items.length) {
+    return (
+      <div className="card empty-state">
+        <p>No built-in detectors loaded.</p>
       </div>
+    );
+  }
+  return (
+    <div className="card table-wrap">
+      <table className="grid">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Type</th>
+            <th>Confidence</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((d) => (
+            <tr key={d.name}>
+              <td><code>{d.name}</code></td>
+              <td className="muted">{d.type}</td>
+              <td><span className={`pill ${d.confidence === "high" ? "low" : "medium"}`}>{d.confidence}</span></td>
+              <td><span className={`pill ${d.enabled ? "status-active" : "high"}`}>{d.enabled ? "enabled" : "off"}</span></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

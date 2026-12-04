@@ -13,6 +13,7 @@ const GROUPS: NavGroup[] = [
     items: [
       { to: "/", label: "Overview", icon: "◉" },
       { to: "/incidents", label: "Incidents", icon: "⚑" },
+      { to: "/search", label: "Search", icon: "⌕", perm: "evidence.reveal" },
       { to: "/reports", label: "Reports", icon: "▤", perm: "report.read" },
     ],
   },

@@ -149,6 +149,23 @@ def user_profile(
     base, source = resolve_baseline(user, user_bl, peer_bl, org, directory)
     factors = user_anomaly_factors(db, user, allowed, {user: base})
     uplift = round((factors["volume"] + factors["off_hours"] + factors["new_destinations"]) / 3.0 * 25.0, 2)
+    since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=24)).isoformat(timespec="seconds")
+    wh, args = _channel_where(allowed)
+    rows = db.execute(
+        f"SELECT destination, event_ts FROM incidents WHERE user_id = ? AND created_at >= ?{wh}",
+        [user, since] + args,
+    )
+    recent = len(rows)
+    off = sum(1 for r in rows if _parse_hour(r["event_ts"]) in OFF_HOURS)
+    new_dests = sum(1 for r in rows if r.get("destination") and r["destination"] not in base["destinations"])
+    sparkline: list[dict[str, int | str]] = []
+    for offset in range(13, -1, -1):
+        day = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=offset)).date().isoformat()
+        cnt = db.execute(
+            f"SELECT COUNT(*) AS n FROM incidents WHERE user_id = ? AND substr(event_ts,1,10) = ?{wh}",
+            [user, day] + args,
+        )
+        sparkline.append({"day": day, "count": int(cnt[0]["n"]) if cnt else 0})
     return {
         "user": user,
         "peer_group": peer_group(directory, user),
@@ -159,9 +176,16 @@ def user_profile(
             "known_destinations": len(base["destinations"]),
             "observed_days": int(base.get("observed_days", 0)),
         },
+        "current": {
+            "incidents_24h": recent,
+            "off_hour_ratio": round(off / max(recent, 1), 3),
+            "new_destinations": new_dests,
+        },
         "factors": factors,
         "risk_uplift": min(100.0, uplift),
+        "anomaly_score": min(100.0, uplift),
         "cold_start": source != "user",
+        "sparkline": sparkline,
     }
 
 

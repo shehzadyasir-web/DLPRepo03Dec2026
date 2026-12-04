@@ -107,7 +107,8 @@ class AccountService:
             locked = r["locked_until"] and _t(r["locked_until"]) > _now()
             out.append({**r, "roles": json.loads(r["roles"]), "channels": json.loads(r["channels"]),
                         "mfa_enrolled": bool(r["mfa_enrolled_at"]), "locked": bool(locked),
-                        "disabled": bool(r["disabled"]), "must_change_password": bool(r["must_change_password"])})
+                        "disabled": bool(r["disabled"]), "must_change_password": bool(r["must_change_password"]),
+                        "last_login": r.get("last_login_at")})
         return out
 
     def _set(self, username: str, **cols: Any) -> None:

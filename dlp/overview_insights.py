@@ -238,7 +238,8 @@ class OverviewInsights:
         out: dict = {}
         pci_rep = self.ctx.pci.report(allowed)
         out["pci"] = _pack_summary(pci_rep["summary"])
-        out["rmit"] = _pack_summary(rmit.report(self.ctx.svc, principal.channels).get("summary", {}))
+        out["rmit"] = _pack_summary(
+            rmit.report(self.ctx.svc, principal.channels, store=self.ctx.store).get("summary", {}))
         out["pdpa"] = _pack_summary(
             pdpa.report(self.ctx.svc, self.ctx.store, self.ctx.settings, principal.channels, None).get("summary", {}))
         return out

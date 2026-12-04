@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import PageHeader from "../components/PageHeader";
+import KpiTile from "../components/KpiTile";
 import { fmtTs } from "../lib/format";
 import { Me, api } from "../api";
 import { can } from "../lib/perm";
@@ -24,13 +25,10 @@ export default function HealthPage({ me }: { me: Me }) {
 
   useEffect(() => { load(); }, []);
 
-  const tiles = [
-    { name: "API", ok: true, detail: "Console origin" },
-    { name: "Database", ok: !!hl?.database?.dialect, detail: hl?.database ? `${hl.database.dialect} (${hl.database.driver || "default"})` : "—" },
-    { name: "Notify outbox", ok: (hl?.integrations?.queue_depth ?? 0) < 50, detail: hl?.integrations ? `depth ${hl.integrations.queue_depth ?? 0}` : "not configured" },
-    { name: "Policy compiler", ok: hl?.policy_service?.available !== false, detail: hl?.policy_service?.last_error || "serving bundles" },
-    { name: "Agent ingest", ok: (hl?.coverage as { policy_stale_agents?: number })?.policy_stale_agents !== undefined, detail: `${(hl?.coverage as { policy_stale_agents?: number })?.policy_stale_agents ?? 0} stale agents` },
-  ];
+  const dbDetail = hl?.database ? `${hl.database.dialect} (${hl.database.driver || "default"})` : "loading…";
+  const outboxDepth = hl?.integrations?.queue_depth ?? 0;
+  const outboxDetail = hl?.integrations ? `depth ${outboxDepth}` : "not configured";
+  const policyOk = hl?.policy_service?.available !== false;
 
   return (
     <div>
@@ -38,10 +36,16 @@ export default function HealthPage({ me }: { me: Me }) {
         <button type="button" className="secondary" onClick={load}>Refresh</button>
       </PageHeader>
       {err && <p style={{ color: "var(--trend-down-fg)" }}>{err}</p>}
-      <div className="kpi-row">
-        {tiles.map((t) => (
-          <motionTile key={t.name} title={t.name} ok={t.ok} detail={t.detail} />
-        ))}
+      <div className="kpi-row health-kpi-row">
+        <KpiTile label="API" value="up" hint="Console origin" />
+        <KpiTile label="Database" value={hl?.database?.dialect ? "up" : "…"} hint={dbDetail} />
+        <KpiTile label="Notify outbox" value={outboxDepth < 50 ? "ok" : "high"} hint={outboxDetail} />
+        <KpiTile label="Policy compiler" value={policyOk ? "up" : "down"} hint={hl?.policy_service?.last_error || "serving bundles"} />
+        <KpiTile
+          label="Agent ingest"
+          value={(hl?.coverage as { policy_stale_agents?: number })?.policy_stale_agents ?? 0}
+          hint={`${(hl?.coverage as { policy_stale_agents?: number })?.policy_stale_agents ?? 0} stale agents`}
+        />
       </div>
       {hl?.connectors && (
         <div className="card table-wrap" style={{ marginTop: 16, overflowX: "auto" }}>
@@ -54,6 +58,7 @@ export default function HealthPage({ me }: { me: Me }) {
                 <th>Status</th>
                 <th>Last success</th>
                 <th>Queue</th>
+                <th></th>
               </tr>
             </thead>
             <tbody>
@@ -74,23 +79,15 @@ export default function HealthPage({ me }: { me: Me }) {
                         load();
                       }}>{x.available ? "Simulate fail" : "Restore"}</button>
                     </td>
-                  ) : null}
+                  ) : (
+                    <td />
+                  )}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
-    </div>
-  );
-}
-
-function motionTile({ title, ok, detail }: { title: string; ok: boolean; detail: string }) {
-  return (
-    <div className="card kpi-tile">
-      <div className="kpi-label muted">{title}</div>
-      <div><span className={`pill ${ok ? "status-active" : "high"}`}>{ok ? "up" : "check"}</span></div>
-      <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>{detail}</div>
     </div>
   );
 }

@@ -2,6 +2,8 @@
 import csv
 import io
 
+from .compliance_evidence import summarize
+from .pci import PASS, FAIL, ACTION, INFO
 from .store import utcnow
 
 
@@ -10,7 +12,27 @@ CONTROL_FIELDS = ("reference", "topic", "nist_csf_2", "pci_dss_4_0_1",
                   "application_evidence", "institution_review")
 
 
-def report(svc, allowed):
+def _status(row: dict, *, channels: list, mykad_rules: set, policy_ok: bool, audit_ok: bool) -> tuple[str, str]:
+    ref = row["reference"]
+    if ref == "Appendix 5 B.2":
+        if channels and policy_ok:
+            return PASS, row["topic"]
+        return ACTION if channels else FAIL, row["topic"]
+    if ref == "Appendix 5 B.4":
+        if mykad_rules:
+            return PASS, row["topic"]
+        return ACTION, row["topic"]
+    if ref == "Appendix 5 B.1":
+        return PASS if audit_ok else ACTION, row["topic"]
+    if ref == "Appendix 5 B.3":
+        return INFO, row["topic"]
+    if ref.startswith("Appendix 12"):
+        return PASS if policy_ok and channels else ACTION, row["topic"]
+    return INFO, row["topic"]
+
+
+def report(svc, allowed, store=None):
+    store = store or getattr(svc, "store", None)
     policy, stale = svc.policy_service.current()
     channels = []
     mykad_rules = set()
@@ -43,12 +65,30 @@ def report(svc, allowed):
          "Confirm NCII designation and the scope of Appendix 12. Supply deployment inventory, coverage tests "
          "and maintenance records for the designated environment."),
     ]
+    audit_ok = True
+    if store:
+        audit_ok, _, _ = store.verify_audit_chain()
+    policy_ok = bool(policy) and not stale
+    raw_controls = [dict(zip(CONTROL_FIELDS, row)) for row in controls]
+    scored = []
+    for c in raw_controls:
+        st, title = _status(c, channels=channels, mykad_rules=mykad_rules, policy_ok=policy_ok, audit_ok=audit_ok)
+        scored.append({
+            **c,
+            "status": st,
+            "title": title,
+            "topic": c["topic"],
+            "evidence": c["application_evidence"],
+            "application_evidence": c["application_evidence"],
+        })
+    summary = summarize(scored)
     return {"framework": "BNM Risk Management in Technology", "edition": "2026-09-25",
             "generated_at": utcnow(), "source": BNM_POLICY,
             "policy_version": policy.version if policy else None,
             "policy_state": ("unavailable" if not policy else "cached" if stale else "current"),
             "channels": channels,
-            "controls": [dict(zip(CONTROL_FIELDS, row)) for row in controls]}
+            "controls": scored,
+            "summary": summary}
 
 
 def to_csv(evidence):
