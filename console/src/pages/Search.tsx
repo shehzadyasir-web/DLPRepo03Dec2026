@@ -6,6 +6,7 @@ type Hit = {
   incident_id?: string;
   channel?: string;
   excerpt?: string;
+  snippet?: string;
   path?: string;
 };
 
@@ -83,7 +84,7 @@ export default function SearchPage() {
                   <tr key={`${h.incident_id}-${i}`}>
                     <td><code>{h.incident_id || "—"}</code></td>
                     <td className="muted">{h.channel || "—"}</td>
-                    <td className="muted" style={{ maxWidth: 480 }}>{h.excerpt || h.path || "—"}</td>
+                    <td className="muted" style={{ maxWidth: 480 }}>{h.snippet || h.excerpt || h.path || "—"}</td>
                   </tr>
                 ))}
               </tbody>

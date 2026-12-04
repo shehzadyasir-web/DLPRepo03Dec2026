@@ -636,7 +636,11 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
             out["agents"] = agent_summary(agents.list())
         if p.can("compliance.read"):
             r = pci.report(p.channels or None)
-            out["pci"] = {"summary": r["summary"], "controls": len(r["controls"])}
+            out["pci"] = {
+                "summary": r["summary"],
+                "pass_rate_pct": r["pass_rate_pct"],
+                "controls": len(r["controls"]),
+            }
         if p.can("connector.manage"):
             out["integrations"] = notify.status() if notify.enabled else None
         if p.can("audit.read"):
@@ -1356,11 +1360,11 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
                                                    "buffered")}
         if rebase:
             out["aligned_created_at"] = align_incident_created_at(store)
-        try:
-            out["demo_policy"] = seed_demo_policy(svc, store)
-        except Exception as ex:  # noqa: BLE001
-            out["demo_policy_error"] = str(ex)
-        out["shadow_backfill"] = backfill_shadow_copies(store)
+            try:
+                out["demo_policy"] = seed_demo_policy(svc, store)
+            except Exception as ex:  # noqa: BLE001
+                out["demo_policy_error"] = str(ex)
+            out["shadow_backfill"] = backfill_shadow_copies(store)
         out["demo_agents"] = seed_demo_agents(agents)
         try:
             out["demo_edm"] = seed_demo_edm(edm, g.principal.username)

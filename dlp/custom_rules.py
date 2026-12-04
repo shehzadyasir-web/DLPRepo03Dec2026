@@ -4,8 +4,7 @@ from __future__ import annotations
 import copy
 import json
 import re
-import signal
-from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
 from typing import Any
 
 from .detectors import luhn_ok, make_keyword_detector, make_pattern_detector
@@ -19,21 +18,18 @@ PATTERN_TIMEOUT_S = 0.25
 REDOS_GUARD = re.compile(r"(\([^)]*[+*][^)]*\)[+*{]|\([^)]+\)\{[0-9,]{4,})")
 
 
-@contextmanager
-def _regex_timeout(seconds: float):
-    def _handler(signum, frame):  # noqa: ARG001
-        raise TimeoutError("regex evaluation timed out")
+def _regex_probe(pattern: str, probe: str, *, timeout_s: float) -> None:
+    """Run a short match probe in a worker thread (safe under Flask threaded mode)."""
 
-    if not hasattr(signal, "SIGALRM"):
-        yield
-        return
-    prev = signal.signal(signal.SIGALRM, _handler)
-    signal.setitimer(signal.ITIMER_REAL, seconds)
-    try:
-        yield
-    finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, prev)
+    def _run() -> None:
+        re.compile(pattern).findall(probe)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        fut = pool.submit(_run)
+        try:
+            fut.result(timeout=timeout_s)
+        except FuturesTimeout as e:
+            raise PolicyError("pattern rejected: evaluation timed out") from e
 
 
 def validate_pattern(pattern: str) -> str:
@@ -46,12 +42,7 @@ def validate_pattern(pattern: str) -> str:
         re.compile(p)
     except re.error as e:
         raise PolicyError(f"invalid regex: {e}") from e
-    probe = "x" * 20
-    with _regex_timeout(PATTERN_TIMEOUT_S):
-        try:
-            re.compile(p).findall(probe)
-        except TimeoutError as e:
-            raise PolicyError("pattern rejected: evaluation timed out") from e
+    _regex_probe(p, "x" * 20, timeout_s=PATTERN_TIMEOUT_S)
     return p
 
 
@@ -224,8 +215,7 @@ def merge_into_raw(raw: dict, rules: list[dict]) -> None:
             when["identifiers"] = [inner_id]
             when["min_matches"] = norm["min_matches"]
         if norm["id"] in existing_ids:
-            strip_rule(raw, norm["id"])
-            existing_ids.discard(norm["id"])
+            continue
         rule = {
             "id": norm["id"],
             "name": norm["name"],

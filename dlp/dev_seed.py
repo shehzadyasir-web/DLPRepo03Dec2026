@@ -136,8 +136,6 @@ def seed_demo_policy(svc, store) -> dict:
         raw.setdefault("channels", {})[ch_key] = ch
     refs = list(dict.fromkeys([*(raw.get("custom_rule_refs") or []), *rule_ids]))
     raw["custom_rule_refs"] = refs
-    catalog = [custom_rules_mod.row_to_api(store.get_custom_rule(rid)) for rid in rule_ids]
-    custom_rules_mod.merge_into_raw(raw, catalog)
     yaml_text = yaml.safe_dump(raw, sort_keys=False)
     v = svc.submit_draft(yaml_text, author, "DEV: enable search/shadow + demo custom rules")
     test = svc.test_version(v, author)

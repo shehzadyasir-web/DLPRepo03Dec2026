@@ -9,7 +9,7 @@ import csv
 import io
 from typing import Any
 
-from .compliance_evidence import pass_rate_pct, summarize
+from .compliance_evidence import pack_framework, summarize
 from .pci import PASS, FAIL, ACTION, INFO
 from .store import utcnow
 
@@ -159,7 +159,7 @@ def report(svc, store, settings, allowed: list[str] | None, notifier=None) -> di
         "policy_state": ("unavailable" if not policy else "cached" if stale else "current"),
         "controls": scored,
         "summary": summary,
-        "pass_rate_pct": pass_rate_pct(summary),
+        "pass_rate_pct": pack_framework(summary)["pass_rate_pct"],
         "disclaimer": (
             "Evidence to support a PDPA programme for licensed financial institutions in Malaysia. "
             "This is not legal advice or a compliance attestation. RMiT and PCI DSS reports remain separate."

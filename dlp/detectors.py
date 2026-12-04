@@ -341,10 +341,16 @@ def make_pattern_detector(pattern: str) -> Callable[[str], list[str]]:
     pat = re.compile(cr.validate_pattern(pattern))
 
     def _detect(text: str) -> list[str]:
+        from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
+
         if len(text) > 2_000_000:
             text = text[:2_000_000]
-        with cr._regex_timeout(cr.PATTERN_TIMEOUT_S):
-            return pat.findall(text)[:100]
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            fut = pool.submit(pat.findall, text)
+            try:
+                return fut.result(timeout=cr.PATTERN_TIMEOUT_S)[:100]
+            except FuturesTimeout:
+                return []
 
     return _detect
 

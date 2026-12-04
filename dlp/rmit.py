@@ -82,7 +82,7 @@ def report(svc, allowed, store=None):
             "application_evidence": c["application_evidence"],
         })
     summary = summarize(scored)
-    from .compliance_evidence import pass_rate_pct
+    from .compliance_evidence import pack_framework
 
     return {"framework": "BNM Risk Management in Technology", "edition": "2026-09-25",
             "generated_at": utcnow(), "source": BNM_POLICY,
@@ -91,7 +91,7 @@ def report(svc, allowed, store=None):
             "channels": channels,
             "controls": scored,
             "summary": summary,
-            "pass_rate_pct": pass_rate_pct(summary)}
+            "pass_rate_pct": pack_framework(summary)["pass_rate_pct"]}
 
 
 def to_csv(evidence):

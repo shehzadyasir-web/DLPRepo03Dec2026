@@ -560,12 +560,14 @@ class Store:
                 continue
             idx = blob.find(needle)
             snippet = blob[max(0, idx - 40): idx + len(needle) + 40]
+            snip = redact(snippet)
             out.append({
                 "incident_id": incident_id(r["seq"]),
                 "channel": r["channel"],
                 "user": r["user_id"],
                 "event_ts": r["event_ts"],
-                "snippet": redact(snippet),
+                "snippet": snip,
+                "excerpt": snip,
             })
             if len(out) >= limit:
                 break

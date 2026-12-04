@@ -80,7 +80,8 @@ class PciCompliance:
                                                                            "accepted_risk"))}}
 
     # ------------------------------------------------------------------ controls
-    def controls(self, allowed: list[str] | None = None) -> list[dict]:
+    def controls(self, allowed: list[str] | None = None, *, at: dt.datetime | None = None) -> list[dict]:
+        at = at or _now()
         pol, _ = self.svc.policy_service.current()
         rules = {r.id: r for r in (pol.rules if pol else [])}
         pci = (pol.pci if pol else {}) or {}
@@ -114,7 +115,7 @@ class PciCompliance:
                 "pan_evidence=truncated: only BIN+last4 and HMAC-SHA256 (secret key) are stored.")
         else:
             days = int(pci.get("pan_evidence_days", 30))
-            cutoff = (_now() - dt.timedelta(days=days)).isoformat(timespec="seconds")
+            cutoff = (at - dt.timedelta(days=days)).isoformat(timespec="seconds")
             overdue = self.store.db.execute("SELECT COUNT(*) AS n FROM incidents WHERE has_pan = ? AND "
                                             "pan_shredded_at IS NULL AND created_at <= ?", (True, cutoff))[0]["n"]
             add("3.5.1 / 3.2.1", "Stored PAN encrypted; retained only for the defined period",
@@ -142,7 +143,7 @@ class PciCompliance:
             "Local accounts disabled (SSO: review in the IdP)." if rev is None else
             f"Last review {rev['last_review_at'] or 'never'} by {rev['last_reviewer'] or '-'}; interval "
             f"{rev['interval_days']} days.")
-        add("8.2.6", "Inactive accounts disabled within 90 days", *self._inactive())
+        add("8.2.6", "Inactive accounts disabled within 90 days", *self._inactive(at))
         add("8.2.8", "Re-authentication after <= 15 minutes idle",
             PASS if self.cfg.session_idle_minutes <= 15 else FAIL,
             f"DLP_SESSION_IDLE_MINUTES={self.cfg.session_idle_minutes}")
@@ -159,7 +160,7 @@ class PciCompliance:
             f"DLP_REQUIRE_MFA={int(self.cfg.require_mfa)}, static human tokens "
             f"{'ALLOWED' if self.cfg.allow_static_human_tokens else 'refused'}; TOTP replay protected; "
             "SSO requires amr/acr proof.")
-        add("8.6.1 / 8.6.3", "Service account credentials expire and are rotated", *self._service_tokens())
+        add("8.6.1 / 8.6.3", "Service account credentials expire and are rotated", *self._service_tokens(at))
 
         # Requirement 10 - logging and monitoring
         ok, bad, n = self.store.verify_audit_chain()
@@ -211,21 +212,21 @@ class PciCompliance:
             "step completed with a note.")
         return out
 
-    def _inactive(self) -> tuple[str, str]:
+    def _inactive(self, at: dt.datetime) -> tuple[str, str]:
         if not self.accounts:
             return INFO, "Local accounts disabled - enforce in the IdP."
-        cutoff = (_now() - dt.timedelta(days=acct.INACTIVE_DAYS)).isoformat(timespec="seconds")
+        cutoff = (at - dt.timedelta(days=acct.INACTIVE_DAYS)).isoformat(timespec="seconds")
         stale = [u["username"] for u in self.accounts.list_users() if not u["disabled"] and
                  str(u.get("last_login_at") or u.get("created_at")) < cutoff]
         return (FAIL if stale else PASS,
                 f"{len(stale)} enabled account(s) inactive > {acct.INACTIVE_DAYS} days" +
                 (f": {', '.join(stale[:5])} (run `dlp maintenance`)" if stale else ""))
 
-    def _service_tokens(self) -> tuple[str, str]:
+    def _service_tokens(self, at: dt.datetime) -> tuple[str, str]:
         if not self.directory:
             return INFO, "No static token accounts configured."
         accts = self.directory.accounts()
-        today = _now().date().isoformat()
+        today = at.date().isoformat()
         no_exp = [a["username"] for a in accts if not a["expires"]]
         expired = [a["username"] for a in accts if a["expires"] and a["expires"] < today]
         svc_no_exp = [a["username"] for a in accts if not a["expires"] and "ingest_service" in a["roles"]]
@@ -234,13 +235,15 @@ class PciCompliance:
                         f"expired (refused): {', '.join(expired) or 'none'}")
 
     # ------------------------------------------------------------------ report
-    def report(self, allowed: list[str] | None = None) -> dict:
-        ctl = self.controls(allowed)
+    def report(self, allowed: list[str] | None = None, *, at: dt.datetime | None = None) -> dict:
+        at = at or _now()
+        ctl = self.controls(allowed, at=at)
         counts = {s: sum(1 for c in ctl if c["status"] == s) for s in (PASS, FAIL, ACTION, INFO)}
-        from .compliance_evidence import pass_rate_pct
+        from .compliance_evidence import pack_framework
 
-        return {"standard": STANDARD, "generated_at": _now().isoformat(timespec="seconds"),
-                "summary": counts, "pass_rate_pct": pass_rate_pct(counts), "controls": ctl,
+        packed = pack_framework(counts)
+        return {"standard": STANDARD, "generated_at": at.isoformat(timespec="seconds"),
+                "summary": counts, "pass_rate_pct": packed["pass_rate_pct"], "controls": ctl,
                 "discovery": self.discovery(allowed),
                 "disclaimer": "Evidence for a PCI DSS assessment, not an attestation of compliance. Compliance is "
                               "validated by a QSA/ISA across the whole CDE; see docs/PCI-DSS.md."}

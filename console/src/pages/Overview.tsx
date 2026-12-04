@@ -56,6 +56,18 @@ const DATA_TYPE_LABELS: Record<string, string> = {
 
 type TrendDay = { day: string; total?: number; network?: number; email?: number; endpoint?: number; cloud?: number };
 
+const TREND_RANGES = [
+  { days: 1, label: "24h" },
+  { days: 7, label: "7d" },
+  { days: 30, label: "30d" },
+] as const;
+
+function trendDayLabel(day: string | undefined) {
+  if (!day) return "";
+  const d = day.slice(0, 10);
+  return d.length === 10 ? d.slice(5) : day;
+}
+
 export default function OverviewPage() {
   const nav = useNavigate();
   const [data, setData] = useState<Overview | null>(null);
@@ -64,6 +76,7 @@ export default function OverviewPage() {
   const [compliance, setCompliance] = useState<OverviewComplianceRate | null>(null);
   const [trend, setTrend] = useState<TrendDay[]>([]);
   const [riskDays, setRiskDays] = useState(30);
+  const [trendRange, setTrendRange] = useState<(typeof TREND_RANGES)[number]["days"]>(30);
   const [histMode, setHistMode] = useState<"realtime" | "historical">("historical");
   const [stackBy, setStackBy] = useState<"channel" | "severity">("channel");
   const [err, setErr] = useState("");
@@ -71,10 +84,15 @@ export default function OverviewPage() {
   useEffect(() => {
     const to = new Date();
     const from = new Date();
-    from.setDate(from.getDate() - 13);
+    if (trendRange === 1) {
+      from.setTime(to.getTime() - 24 * 60 * 60 * 1000);
+    } else {
+      from.setDate(from.getDate() - (trendRange - 1));
+      from.setHours(0, 0, 0, 0);
+    }
     const qs = new URLSearchParams({
-      from: from.toISOString().slice(0, 10),
-      to: to.toISOString().slice(0, 10),
+      from: trendRange === 1 ? from.toISOString() : from.toISOString().slice(0, 10),
+      to: to.toISOString(),
       channel: "network,email,endpoint,cloud",
     });
     Promise.all([
@@ -92,7 +110,7 @@ export default function OverviewPage() {
         if (kpi) setKpis(kpi);
       })
       .catch((e) => setErr(e.message));
-  }, [riskDays]);
+  }, [riskDays, trendRange]);
 
   const donut = useMemo(() => {
     const ob = data?.open_by_severity || {};
@@ -104,7 +122,7 @@ export default function OverviewPage() {
   const healthy = agents?.healthy ?? (agents?.active != null && agents?.stale != null ? agents.active - agents.stale : undefined);
 
   const areaData = trend.map((d, i) => ({
-    day: d.day?.slice(5) || String(i),
+    day: trendDayLabel(d.day) || String(i),
     volume: (d.network || 0) + (d.email || 0) + (d.endpoint || 0) + (d.cloud || 0),
     items: Math.round(((d.network || 0) + (d.email || 0) + (d.endpoint || 0) + (d.cloud || 0)) * (histMode === "realtime" ? 1.2 : 0.9)),
   }));
@@ -121,7 +139,7 @@ export default function OverviewPage() {
   }, [trend]);
 
   const stackData = trend.map((d) => ({
-    day: d.day?.slice(5) || "",
+    day: trendDayLabel(d.day),
     ...(stackBy === "channel"
       ? { network: d.network, email: d.email, endpoint: d.endpoint, cloud: d.cloud }
       : { high: (d.network || 0) + (d.email || 0), medium: d.endpoint, low: d.cloud }),
@@ -279,12 +297,21 @@ export default function OverviewPage() {
       <section className="card" style={{ marginBottom: 16 }}>
         <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
           <h3 className="card-title">Incidents over time</h3>
-          <div className="segmented">
-            {(["channel", "severity"] as const).map((m) => (
-              <button key={m} type="button" className={stackBy === m ? "on" : ""} onClick={() => setStackBy(m)}>
-                {m === "channel" ? "Channel" : "Severity"}
-              </button>
-            ))}
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+            <div className="segmented">
+              {TREND_RANGES.map((r) => (
+                <button key={r.label} type="button" className={trendRange === r.days ? "on" : ""} onClick={() => setTrendRange(r.days)}>
+                  {r.label}
+                </button>
+              ))}
+            </div>
+            <div className="segmented">
+              {(["channel", "severity"] as const).map((m) => (
+                <button key={m} type="button" className={stackBy === m ? "on" : ""} onClick={() => setStackBy(m)}>
+                  {m === "channel" ? "Channel" : "Severity"}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
         <ResponsiveContainer width="100%" height={220}>
@@ -319,8 +346,11 @@ export default function OverviewPage() {
             <p className="muted">Volume and items across monitored channels (synthetic metrics in dev).</p>
           </div>
           <div className="segmented">
-            <button type="button" className={histMode === "realtime" ? "on" : ""} onClick={() => setHistMode("realtime")}>Real-time</button>
-            <button type="button" className={histMode === "historical" ? "on" : ""} onClick={() => setHistMode("historical")}>Historical</button>
+            {TREND_RANGES.map((r) => (
+              <button key={`data-${r.label}`} type="button" className={trendRange === r.days ? "on" : ""} onClick={() => setTrendRange(r.days)}>
+                {r.label}
+              </button>
+            ))}
           </div>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 280px", gap: 16, marginTop: 12 }}>

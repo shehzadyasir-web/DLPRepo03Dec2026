@@ -235,8 +235,9 @@ class OverviewInsights:
         }
 
     def _compliance_frameworks(self, allowed, principal) -> dict:
+        at = dt.datetime.now(dt.timezone.utc)
         out: dict = {}
-        pci_rep = self.ctx.pci.report(allowed)
+        pci_rep = self.ctx.pci.report(allowed, at=at)
         out["pci"] = _pack_summary(pci_rep["summary"])
         out["rmit"] = _pack_summary(
             rmit.report(self.ctx.svc, principal.channels, store=self.ctx.store).get("summary", {}))
@@ -416,8 +417,7 @@ class OverviewInsights:
 
 
 def _pack_summary(summ: dict) -> dict:
-    summ = summ or {}
-    p, a, f = int(summ.get("PASS", 0)), int(summ.get("ACTION", 0)), int(summ.get("FAIL", 0))
-    denom = max(p + a + f, 1)
-    pct = round(p / denom * 100, 1)
-    return {"pct": pct, "pass": p, "action": a, "fail": f, "info": int(summ.get("INFO", 0))}
+    from .compliance_evidence import pack_framework
+
+    packed = pack_framework(summ)
+    return {k: v for k, v in packed.items() if k != "summary"}

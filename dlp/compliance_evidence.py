@@ -23,6 +23,20 @@ def pass_rate_pct(summary: dict) -> float:
     return round(p / denom * 100, 1)
 
 
+def pack_framework(summary: dict) -> dict:
+    """Shared shape for overview compliance widgets and compliance tab pass rate."""
+    summ = summary or {}
+    return {
+        "pct": pass_rate_pct(summ),
+        "pass_rate_pct": pass_rate_pct(summ),
+        "pass": int(summ.get(PASS, 0)),
+        "action": int(summ.get(ACTION, 0)),
+        "fail": int(summ.get(FAIL, 0)),
+        "info": int(summ.get(INFO, 0)),
+        "summary": summ,
+    }
+
+
 def attach_scores(rows: list[dict], scorer) -> list[dict]:
     out = []
     for row in rows:
