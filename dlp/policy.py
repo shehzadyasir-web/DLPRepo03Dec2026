@@ -235,7 +235,7 @@ class OrgContext:
 @dataclass
 class Identifier:
     id: str
-    kind: str              # builtin | keywords | exact_match | labels | fingerprint
+    kind: str              # builtin | keywords | exact_match | labels | fingerprint | doc_fingerprint
     fn: Any = None
     labels: list[str] = field(default_factory=list)
     hashes: set[str] = field(default_factory=set)
@@ -247,7 +247,9 @@ class Identifier:
         if self.kind == "labels":
             return [l for l in part.labels if l.lower() in {x.lower() for x in self.labels}]
         if self.kind == "fingerprint":
-            return [part.name] if part.sha256 and part.sha256 in self.hashes else []
+            return [part.sha256 or part.name] if part.sha256 and part.sha256 in self.hashes else []
+        if self.kind == "doc_fingerprint" and part.text and self.fn:
+            return self.fn(part.text)
         if not part.text:
             return []
         hits = self.fn(part.text)
@@ -365,6 +367,18 @@ class Policy:
             elif "fingerprints" in spec:
                 data = json.loads((base_dir / spec["fingerprints"]).read_text())
                 idents[iid] = Identifier(iid, "fingerprint", hashes=set(data["sha256"]), spec={"sha256": sorted(data["sha256"])})
+            elif "doc_fingerprint" in spec:
+                data = json.loads((base_dir / spec["doc_fingerprint"]).read_text())
+                from .doc_fingerprint import match_document
+                chunks = set(data.get("chunks") or [])
+                def detect(text: str, _d=data, _c=chunks) -> list[str]:
+                    if match_document(text, _d):
+                        return [_d.get("sha256", "doc")[:16]]
+                    from .doc_fingerprint import partial_match
+                    if _c and partial_match(text, _c, min_hits=2) >= 2:
+                        return [_d.get("sha256", "doc")[:12] + "-partial"]
+                    return []
+                idents[iid] = Identifier(iid, "doc_fingerprint", detect, spec={"sha256": data.get("sha256"), "chunks": len(chunks)})
             elif "pattern" in spec:
                 base = D.make_pattern_detector(str(spec["pattern"]))
                 detect = base

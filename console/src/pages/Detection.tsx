@@ -26,7 +26,8 @@ const PACKS = [
 
 export default function DetectionPage({ me }: { me: Me }) {
   const [catalog, setCatalog] = useState<CustomRule[]>([]);
-  const [tab, setTab] = useState<"rules" | "detectors">("rules");
+  const [tab, setTab] = useState<"rules" | "detectors" | "edm">("rules");
+  const [edmItems, setEdmItems] = useState<{ id: string; name: string; kind: string; hash_count?: number; chunk_count?: number }[]>([]);
   const [builderOpen, setBuilderOpen] = useState(false);
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
@@ -34,8 +35,10 @@ export default function DetectionPage({ me }: { me: Me }) {
   async function reload() {
     setErr("");
     try {
-      const cr = await api<{ catalog: CustomRule[] }>("/api/policy/custom-rules");
-      setCatalog(cr.catalog || []);
+      const cr = await api<{ items: CustomRule[] }>("/api/policy/custom-rules");
+      setCatalog(cr.items || []);
+      const ed = await api<{ items: typeof edmItems }>("/api/edm/indexes");
+      setEdmItems(ed.items || []);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Failed to load rules");
     }
@@ -68,8 +71,11 @@ export default function DetectionPage({ me }: { me: Me }) {
       <div className="segmented" style={{ marginBottom: 16 }}>
         <button type="button" className={tab === "rules" ? "on" : ""} onClick={() => setTab("rules")}>Rules</button>
         <button type="button" className={tab === "detectors" ? "on" : ""} onClick={() => setTab("detectors")}>Detectors</button>
+        <button type="button" className={tab === "edm" ? "on" : ""} onClick={() => setTab("edm")}>EDM / fingerprints</button>
       </div>
-      {tab === "detectors" ? (
+      {tab === "edm" ? (
+        <EdmPanel me={me} items={edmItems} onDone={() => { setMsg("EDM index updated"); reload(); }} />
+      ) : tab === "detectors" ? (
         <motionPacks />
       ) : (
         <div className="card table-wrap">
@@ -273,5 +279,72 @@ function RuleBuilder({ onClose, onSaved }: { onClose: () => void; onSaved: (t: s
       </div>
       {err && <p style={{ color: "var(--trend-down-fg)", marginTop: 12 }}>{err}</p>}
     </SlideOver>
+  );
+}
+
+function EdmPanel({ me, items, onDone }: { me: Me; items: { id: string; name: string; kind: string; hash_count?: number; chunk_count?: number }[]; onDone: () => void }) {
+  const [name, setName] = useState("");
+  const [err, setErr] = useState("");
+  if (!can(me, "policy.draft")) {
+    return <p className="muted">Policy author role required to upload EDM indexes.</p>;
+  }
+  async function upload(kind: "exact" | "document", file: File | null) {
+    setErr("");
+    if (!name.trim() || !file) { setErr("Name and file required"); return; }
+    const fd = new FormData();
+    fd.set("name", name.trim());
+    fd.set("file", file);
+    const path = kind === "exact" ? "/api/edm/indexes/exact" : "/api/edm/indexes/document";
+    const token = sessionStorage.getItem("dlp_session");
+    const res = await fetch(path, { method: "POST", headers: token ? { Authorization: `Bearer ${token}` } : {}, body: fd });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error((body as { error?: string }).error || res.statusText);
+    onDone();
+  }
+  return (
+    <div>
+      <p className="muted">Upload customer values (one per line) or a document. Only salted hashes are stored; attach identifiers via Policy YAML using returned <code>policy_identifier</code>.</p>
+      <motionEdmForm name={name} setName={setName} onUpload={upload} err={err} setErr={setErr} />
+      <div className="card table-wrap" style={{ marginTop: 16 }}>
+        <table className="grid">
+          <thead><tr><th>ID</th><th>Name</th><th>Kind</th><th>Size</th></tr></thead>
+          <tbody>
+            {items.map((i) => (
+              <tr key={i.id}>
+                <td><code>{i.id}</code></td>
+                <td>{i.name}</td>
+                <td>{i.kind}</td>
+                <td className="muted">{i.hash_count ?? i.chunk_count ?? "—"}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function motionEdmForm({ name, setName, onUpload, err, setErr }: {
+  name: string; setName: (s: string) => void;
+  onUpload: (kind: "exact" | "document", f: File | null) => Promise<void>;
+  err: string; setErr: (s: string) => void;
+}) {
+  return (
+    <div className="card" style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "end" }}>
+      <label>Name <input value={name} onChange={(e) => setName(e.target.value)} placeholder="customer-accounts" /></label>
+      <label>Exact values file (txt)
+        <input type="file" accept=".txt,.csv" onChange={(e) => {
+          const f = e.target.files?.[0] ?? null;
+          onUpload("exact", f).catch((x) => setErr(x instanceof Error ? x.message : "upload failed"));
+        }} />
+      </label>
+      <label>Document fingerprint
+        <input type="file" onChange={(e) => {
+          const f = e.target.files?.[0] ?? null;
+          onUpload("document", f).catch((x) => setErr(x instanceof Error ? x.message : "upload failed"));
+        }} />
+      </label>
+      {err ? <p style={{ color: "var(--trend-down-fg)" }}>{err}</p> : null}
+    </div>
   );
 }

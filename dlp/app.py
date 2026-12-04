@@ -104,7 +104,10 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     store = Store(db, keys)
     json_dir = cfg.directory_file or (ROOT / "fixtures" / "identity" / "directory.json")
     ident = load_identity_files(json_dir, cfg.scim_file, cfg.directory_role_map)
+    from .edm_store import EdmStore
     svc = DlpService(store, ROOT / "policies", ROOT / "fixtures", identity=ident)
+    edm = EdmStore(cfg.data_dir, store, ROOT / "policies")
+    svc.edm_store = edm
     svc.bootstrap_policy(ROOT / "policies" / "default.yaml")
     directory = Directory.from_file(cfg.users_file) if cfg.users_file and Path(cfg.users_file).exists() else None
     oidc = OidcVerifier(cfg.oidc, fetch=oidc_fetch) if cfg.oidc else None
@@ -124,7 +127,7 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         svc.notifier = notify
         store.on_audit = notify.audit
     app.config.update(SVC=svc, STORE=store, DIRECTORY=directory, DEV=dev, DB=db, SETTINGS=cfg, AUTHN=authn,
-                      ACCOUNTS=accounts, PCI=pci, AGENTS=agents, NOTIFIER=notify, TICKETS=tickets)
+                      ACCOUNTS=accounts, PCI=pci, AGENTS=agents, NOTIFIER=notify, TICKETS=tickets, EDM=edm)
     # PCI DSS 10.2.1.6: start of the audit-logging subsystem is itself logged
     store.audit("system", "system.start", None, production=cfg.production, require_mfa=cfg.require_mfa,
                 idle_minutes=cfg.session_idle_minutes, policy_version=(store.active_policy() or {}).get("version"))
@@ -843,6 +846,40 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     @auth("policy.approve", step_up=True)
     def emergency():
         return jsonify(active=svc.emergency_monitor(g.principal, body().get("reason", "")))
+
+    @app.get("/api/edm/indexes")
+    @auth("policy.read")
+    def edm_indexes_list():
+        return jsonify(items=edm.list())
+
+    @app.post("/api/edm/indexes/exact")
+    @auth("policy.draft", step_up=True)
+    def edm_indexes_exact():
+        from .edm_store import EdmError
+        name = str(request.form.get("name") or "").strip()
+        upload = request.files.get("file")
+        if upload:
+            values = upload.read().decode("utf-8", errors="replace").splitlines()
+        else:
+            values = str(request.form.get("values") or "").splitlines()
+        try:
+            return jsonify(edm.create_exact(name, values, g.principal.username)), 201
+        except EdmError as e:
+            return jsonify(error=str(e)), 400
+
+    @app.post("/api/edm/indexes/document")
+    @auth("policy.draft", step_up=True)
+    def edm_indexes_document():
+        from .edm_store import EdmError
+        name = str(request.form.get("name") or "").strip()
+        upload = request.files.get("file")
+        if not upload:
+            return jsonify(error="file required"), 400
+        data = upload.read()
+        try:
+            return jsonify(edm.create_document(name, data, g.principal.username, filename=upload.filename or "")), 201
+        except EdmError as e:
+            return jsonify(error=str(e)), 400
 
     @app.get("/api/policy/custom-rules")
     @auth("policy.read")

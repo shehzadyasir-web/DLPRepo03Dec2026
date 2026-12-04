@@ -85,6 +85,7 @@ class DlpService:
         self.policy_store_available = True
         self.policy_service = PolicyService(self._load_active_policy)
         self.notifier = None   # dlp.notify.Notifier, set by create_app when integrations are configured
+        self.edm_store = None  # dlp.edm_store.EdmStore, set by create_app
 
     def _load_json(self, rel: str, default):
         p = self.fixtures_dir / rel
@@ -98,6 +99,8 @@ class DlpService:
         if not row:
             raise RuntimeError("no active policy")
         raw = yaml.safe_load(row["yaml"])
+        if self.edm_store is not None:
+            self.edm_store.materialize_for_policy(self.policy_dir)
         cat = self.store.list_custom_rules()
         custom_rules_mod.merge_into_raw(raw, custom_rules_mod.rules_for_refs(raw, cat))
         pol = Policy.from_dict(raw, self.policy_dir)
