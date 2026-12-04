@@ -557,6 +557,20 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         store.audit(g.principal.username, "evidence.reveal", iid, reason=reason)
         return jsonify(evidence=ev)
 
+    @app.post("/api/incidents/<iid>/screenshot")
+    @auth("evidence.reveal", step_up=True)
+    def incident_screenshot(iid):
+        if not visible(store.get(iid)):
+            return deny(404, "not found")
+        reason = (body().get("reason") or "").strip()
+        if len(reason) < 10:
+            raise ValueError("a justification of at least 10 characters is required to reveal a violation screenshot")
+        shot = store.reveal_screenshot(iid)
+        store.audit(g.principal.username, "evidence.screenshot_reveal", iid, reason=reason, found=shot is not None)
+        if shot is None:
+            return deny(404, "no violation screenshot (disabled for this incident, or expired)")
+        return jsonify(screenshot=shot, info=store.screenshot_info(iid))
+
     @app.post("/api/incidents/<iid>/content")
     @auth("evidence.content", step_up=True)
     def incident_content(iid):

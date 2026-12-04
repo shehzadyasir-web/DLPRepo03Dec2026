@@ -56,6 +56,7 @@ OS_COVERAGE: dict[str, dict[str, dict[str, str]]] = {
 CONTENT_EVENTS = {"browser_upload", "browser_paste", "browser_form", "ai_prompt", "network_share_copy", "cloud_sync_copy", "print_job",
                   # dlp-clipguard.exe (native C++ user-session component, agent/native/)
                   "clipboard_copy", "rdp_clipboard",
+                  "violation_screenshot",  # Phase 2: image at violation moment (policy screenshot_on_violation)
                   # fail-open: MV3 extension (~15 s) or clipguard (~10 s) allowed without a verdict
                   "inspection_missed"}
 
@@ -173,6 +174,16 @@ class EndpointConnector(Connector):
                             int(r.get("size", 0)), r.get("id"),
                             {"os": os_name, "src_path": r.get("src_path"), "coverage": cov,
                              "device_group": r.get("device_group"), **_agent_ctx(r)})
+        if r["type"] == "violation_screenshot":
+            dest = str(r.get("destination") or r.get("app") or "screen-capture")[:300]
+            attrs = {"os": os_name, "app": r.get("app"), "mime": r.get("mime", "image/png"),
+                     "screenshot_b64": r.get("screenshot_b64"), "device_group": r.get("device_group"), **_agent_ctx(r)}
+            part = ContentPart("screenshot", r.get("content"), 0, None, [], bool(r.get("content")),
+                               None if r.get("content") else "screenshot metadata only")
+            vis = Visibility.CONTENT if part.text else Visibility.METADATA_ONLY
+            return DlpEvent(Channel.ENDPOINT, "endpoint-agent", "violation_screenshot", r["ts"], r.get("user"),
+                            r.get("groups", []), r["host"], dest, [dest], None, [part], vis, int(r.get("size", 0)),
+                            r.get("id"), attrs)
         if r["type"] in CONTENT_EVENTS:
             # browser / AI / clipboard (extension -> native host) and other endpoint destinations
             dest = str(r.get("destination") or r.get("domain") or r.get("share") or r.get("printer") or "unknown")[:300]

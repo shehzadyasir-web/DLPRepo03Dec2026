@@ -320,6 +320,7 @@ class Store:
             seq = rows[0]["seq"]
             self._capture_content(seq, d, sev, has_pan, has_sad, pan_mode)
             self._capture_shadow_copy(seq, d, sev, has_sad, retention)
+            self._capture_screenshot(seq, d, has_sad, retention)
             return incident_id(seq), True
         existing = self.db.execute("UPDATE incidents SET duplicate_deliveries = duplicate_deliveries + 1, "
                                    "updated_at = ? WHERE dedup_key = ? RETURNING seq", (now, key))
@@ -582,6 +583,63 @@ class Store:
             return json.loads(self._fernet.decrypt(r[0]["content_enc"].encode()))
         except InvalidToken:
             return None
+
+    _SCREENSHOT_MAX = 512 * 1024
+
+    def _capture_screenshot(self, seq: int, d: Decision, has_sad: bool, retention_until: str) -> None:
+        cs = getattr(d, "channel_settings", None)
+        if not cs or not getattr(cs, "screenshot_on_violation", False):
+            return
+        if has_sad:
+            return
+        b64 = (d.event.attributes or {}).get("screenshot_b64")
+        if not b64 or d.event.event_type != "violation_screenshot":
+            return
+        import base64
+        try:
+            data = base64.b64decode(b64, validate=True)
+        except Exception:  # noqa: BLE001
+            return
+        if len(data) > self._SCREENSHOT_MAX:
+            data = data[: self._SCREENSHOT_MAX]
+        mime = (d.event.attributes or {}).get("mime") or "image/png"
+        now = dt.datetime.now(dt.timezone.utc)
+        payload = json.dumps({"mime": mime, "b64": base64.b64encode(data).decode()}).encode()
+        enc = self._fernet.encrypt(payload).decode()
+        self.db.execute(
+            "INSERT INTO incident_screenshots(incident_seq, image_enc, bytes, mime, created_at, expires_at) "
+            "VALUES (?,?,?,?,?,?)",
+            (seq, enc, len(data), mime, now.isoformat(timespec="seconds"), retention_until),
+        )
+
+    def screenshot_info(self, iid: str) -> dict | None:
+        seq = parse_incident_id(iid)
+        r = self.db.execute(
+            "SELECT bytes, mime, created_at, expires_at FROM incident_screenshots WHERE incident_seq = ? AND expires_at > ?",
+            (seq, utcnow()),
+        ) if seq else []
+        return dict(r[0]) if r else None
+
+    def reveal_screenshot(self, iid: str) -> dict | None:
+        seq = parse_incident_id(iid)
+        r = self.db.execute(
+            "SELECT image_enc FROM incident_screenshots WHERE incident_seq = ? AND expires_at > ?",
+            (seq, utcnow()),
+        ) if seq else []
+        if not r:
+            return None
+        try:
+            return json.loads(self._fernet.decrypt(r[0]["image_enc"].encode()))
+        except InvalidToken:
+            return None
+
+    def purge_expired_screenshots(self, now: dt.datetime | None = None) -> int:
+        now_s = (now or dt.datetime.now(dt.timezone.utc)).isoformat(timespec="seconds")
+        n = self.db.execute("SELECT COUNT(*) AS n FROM incident_screenshots WHERE expires_at <= ?", (now_s,))[0]["n"]
+        if n:
+            self.db.execute("DELETE FROM incident_screenshots WHERE expires_at <= ?", (now_s,))
+            self.audit("system", "evidence.screenshot_expired", None, rows=n)
+        return n
 
     def purge_expired_shadow_copies(self, now: dt.datetime | None = None) -> int:
         now_s = (now or dt.datetime.now(dt.timezone.utc)).isoformat(timespec="seconds")
