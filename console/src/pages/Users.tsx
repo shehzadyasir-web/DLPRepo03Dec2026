@@ -23,6 +23,18 @@ export default function UsersPage() {
   const [roles, setRoles] = useState<string[]>(["viewer"]);
   const [username, setUsername] = useState("");
   const [channels, setChannels] = useState("");
+  const [uebaUser, setUebaUser] = useState<string | null>(null);
+  const [uebaDetail, setUebaDetail] = useState<Record<string, unknown> | null>(null);
+
+  async function loadUeba(u: string) {
+    setUebaUser(u);
+    setUebaDetail(null);
+  try {
+      setUebaDetail(await api<Record<string, unknown>>(`/api/ueba/user/${encodeURIComponent(u)}`));
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "UEBA load failed");
+    }
+  }
 
   async function reload() {
     setErr("");
@@ -122,13 +134,25 @@ export default function UsersPage() {
                 <td style={{ whiteSpace: "nowrap" }}>
                   <button type="button" className="secondary" onClick={() => action(u.username, "reset-mfa")}>Reset MFA</button>{" "}
                   <button type="button" className="secondary" onClick={() => action(u.username, u.disabled ? "enable" : "disable")}>{u.disabled ? "Enable" : "Disable"}</button>{" "}
-                  <button type="button" className="secondary" onClick={() => action(u.username, "unlock")}>Unlock</button>
+                  <button type="button" className="secondary" onClick={() => action(u.username, "unlock")}>Unlock</button>{" "}
+                  <button type="button" className="secondary" onClick={() => loadUeba(u.username)}>UEBA</button>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      {uebaUser && (
+        <div className="card" style={{ marginTop: 16 }}>
+          <h3 className="card-title">UEBA — {uebaUser}</h3>
+          {!uebaDetail ? (
+            <p className="muted">Loading…</p>
+          ) : (
+            <pre style={{ whiteSpace: "pre-wrap", fontSize: 13 }}>{JSON.stringify(uebaDetail, null, 2)}</pre>
+          )}
+          <button type="button" className="secondary" onClick={() => { setUebaUser(null); setUebaDetail(null); }}>Close</button>
+        </div>
+      )}
     </div>
   );
 }

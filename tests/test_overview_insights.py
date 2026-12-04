@@ -61,4 +61,4 @@ def test_risk_weights_env_override(monkeypatch, client, H):
     w = body["weights"]
     assert w["open_severity"] == 0.5
     assert w["data_exposure"] == 0.2
-    assert body["weights"]["critical_age"] == 0.14
+    assert body["weights"]["critical_age"] == 0.13

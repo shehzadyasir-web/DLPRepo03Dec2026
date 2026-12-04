@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import datetime as dt
+import statistics
 from collections import defaultdict
 from typing import Any
 
 from .db.database import Database
+from .idfile import groups_for
 
 BASELINE_DAYS = 30
+COLD_START_MIN_DAYS = 3
 OFF_HOURS = range(0, 6)  # 00:00-05:59 UTC
 
 
@@ -25,14 +28,7 @@ def _parse_hour(ts: str) -> int:
         return 12
 
 
-def user_baselines(db: Database, allowed: list[str] | None = None, days: int = BASELINE_DAYS) -> dict[str, dict[str, Any]]:
-    """Rolling baselines: daily volume, business-hour share, known destinations."""
-    start = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)).isoformat(timespec="seconds")
-    wh, args = _channel_where(allowed)
-    rows = db.execute(
-        f"SELECT user_id, destination, event_ts FROM incidents WHERE user_id IS NOT NULL AND created_at >= ?{wh}",
-        [start] + args,
-    )
+def _rollup(rows: list[dict]) -> dict[str, dict[str, Any]]:
     per: dict[str, dict] = defaultdict(lambda: {"days": defaultdict(int), "dests": set(), "off_hour": 0, "total": 0})
     for r in rows:
         u = r["user_id"]
@@ -50,8 +46,73 @@ def user_baselines(db: Database, allowed: list[str] | None = None, days: int = B
             "avg_daily_incidents": v["total"] / n_days,
             "destinations": set(v["dests"]),
             "off_hour_ratio": v["off_hour"] / max(v["total"], 1),
+            "observed_days": len(v["days"]),
         }
     return out
+
+
+def user_baselines(db: Database, allowed: list[str] | None = None, days: int = BASELINE_DAYS) -> dict[str, dict[str, Any]]:
+    """Rolling baselines: daily volume, business-hour share, known destinations."""
+    start = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)).isoformat(timespec="seconds")
+    wh, args = _channel_where(allowed)
+    rows = db.execute(
+        f"SELECT user_id, destination, event_ts FROM incidents WHERE user_id IS NOT NULL AND created_at >= ?{wh}",
+        [start] + args,
+    )
+    return _rollup(rows)
+
+
+def peer_group(directory: dict[str, dict], user: str) -> str:
+    groups = groups_for(directory, user)
+    return groups[0] if groups else "__org"
+
+
+def peer_group_baselines(
+    db: Database, directory: dict[str, dict], allowed: list[str] | None = None, days: int = BASELINE_DAYS,
+) -> dict[str, dict[str, Any]]:
+    """Aggregate user baselines by primary directory group (peer cohort)."""
+    user_bl = user_baselines(db, allowed, days)
+    cohort: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for user, b in user_bl.items():
+        cohort[peer_group(directory, user)].append(b)
+    out: dict[str, dict[str, Any]] = {}
+    for grp, vals in cohort.items():
+        if not vals:
+            continue
+        avg_daily = statistics.mean(v["avg_daily_incidents"] for v in vals)
+        off = statistics.mean(v["off_hour_ratio"] for v in vals)
+        dests: set[str] = set()
+        for v in vals:
+            dests |= v["destinations"]
+        out[grp] = {"avg_daily_incidents": avg_daily, "destinations": dests, "off_hour_ratio": off, "members": len(vals)}
+    return out
+
+
+def org_baseline(user_bl: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    if not user_bl:
+        return {"avg_daily_incidents": 0.5, "destinations": set(), "off_hour_ratio": 0.05, "observed_days": 0}
+    return {
+        "avg_daily_incidents": statistics.mean(v["avg_daily_incidents"] for v in user_bl.values()),
+        "destinations": set().union(*(v["destinations"] for v in user_bl.values())),
+        "off_hour_ratio": statistics.mean(v["off_hour_ratio"] for v in user_bl.values()),
+        "observed_days": max(v.get("observed_days", 0) for v in user_bl.values()),
+    }
+
+
+def resolve_baseline(
+    user: str,
+    user_bl: dict[str, dict[str, Any]],
+    peer_bl: dict[str, dict[str, Any]],
+    org: dict[str, Any],
+    directory: dict[str, dict],
+) -> tuple[dict[str, Any], str]:
+    """Pick user baseline, else peer group, else org median (cold start)."""
+    if user in user_bl and user_bl[user].get("observed_days", 0) >= COLD_START_MIN_DAYS:
+        return user_bl[user], "user"
+    grp = peer_group(directory, user)
+    if grp in peer_bl:
+        return peer_bl[grp], "peer_group"
+    return org, "org"
 
 
 def user_anomaly_factors(
@@ -59,7 +120,7 @@ def user_anomaly_factors(
 ) -> dict[str, float]:
     """Anomaly multipliers for volume spike, off-hours activity, and new destinations (last 24h)."""
     baselines = baselines or user_baselines(db, allowed)
-    base = baselines.get(user, {"avg_daily_incidents": 0.5, "destinations": set(), "off_hour_ratio": 0.0})
+    base = baselines.get(user, {"avg_daily_incidents": 0.5, "destinations": set(), "off_hour_ratio": 0.05})
     since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=24)).isoformat(timespec="seconds")
     wh, args = _channel_where(allowed)
     rows = db.execute(
@@ -71,9 +132,37 @@ def user_anomaly_factors(
     new_dests = sum(1 for r in rows if r.get("destination") and r["destination"] not in base["destinations"])
     avg = max(float(base["avg_daily_incidents"]), 0.1)
     volume = min(3.0, recent / avg)
-    off_hours = min(3.0, (off / max(recent, 1)) / max(base["off_hour_ratio"], 0.05))
+    off_hours = min(3.0, (off / max(recent, 1)) / max(float(base["off_hour_ratio"]), 0.05))
     new_dest = min(3.0, new_dests * 0.8 + (1 if new_dests else 0))
     return {"volume": round(volume, 2), "off_hours": round(off_hours, 2), "new_destinations": round(new_dest, 2)}
+
+
+def user_profile(
+    db: Database,
+    user: str,
+    directory: dict[str, dict],
+    allowed: list[str] | None = None,
+) -> dict[str, Any]:
+    user_bl = user_baselines(db, allowed)
+    peer_bl = peer_group_baselines(db, directory, allowed)
+    org = org_baseline(user_bl)
+    base, source = resolve_baseline(user, user_bl, peer_bl, org, directory)
+    factors = user_anomaly_factors(db, user, allowed, {user: base})
+    uplift = round((factors["volume"] + factors["off_hours"] + factors["new_destinations"]) / 3.0 * 25.0, 2)
+    return {
+        "user": user,
+        "peer_group": peer_group(directory, user),
+        "baseline_source": source,
+        "baseline": {
+            "avg_daily_incidents": round(float(base["avg_daily_incidents"]), 3),
+            "off_hour_ratio": round(float(base["off_hour_ratio"]), 3),
+            "known_destinations": len(base["destinations"]),
+            "observed_days": int(base.get("observed_days", 0)),
+        },
+        "factors": factors,
+        "risk_uplift": min(100.0, uplift),
+        "cold_start": source != "user",
+    }
 
 
 def ueba_component_score(db: Database, allowed: list[str] | None = None) -> float:

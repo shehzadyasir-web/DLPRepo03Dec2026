@@ -651,6 +651,14 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
             OverviewContext(store=store, accounts=accounts, svc=svc, agents=agents, pci=pci, settings=cfg))
         return jsonify(ins.kpis_payload(g.principal))
 
+    @app.get("/api/ueba/user/<path:username>")
+    @auth("incident.read")
+    def ueba_user_profile(username: str):
+        from . import ueba
+
+        ident = svc.identity.as_policy_directory() if svc.identity else {}
+        return jsonify(ueba.user_profile(store.db, username, ident, g.principal.channels or None))
+
     def coverage_chips() -> dict:
         """First-class Health chips: fail-open misses, unsigned builds, policy-stale, USB post-write."""
         from .connectors.endpoint import CONTENT_EVENTS

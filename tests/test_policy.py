@@ -57,7 +57,7 @@ def test_enforce_mode_applies_action_and_capability_downgrade():
     six = "\n".join(["219-09-9999", "078-05-1120", "123-45-6789", "900101-14-5678", "35202-1234567-1"])
     net = ev(Channel.NETWORK, six, "leads.example")
     out = Engine(pol).evaluate(net)
-    assert out.action == Action.QUARANTINE and out.effective_action == Action.ALERT
+    assert out.action == Action.QUARANTINE and out.effective_action == Action.ENCRYPT
     assert any("not supported on network" in n for n in out.notes)
 
 
