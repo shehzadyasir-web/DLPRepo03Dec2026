@@ -8,18 +8,19 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from . import pdpa, rmit
+from . import pdpa, rmit, ueba
 from .db.database import Database
 from .reports import ReportParams, Reports
 
 DEFAULT_WEIGHTS: dict[str, float] = {
-    "open_severity": 0.22,
-    "critical_age": 0.14,
-    "would_block": 0.12,
-    "data_exposure": 0.14,
-    "agents_unhealthy": 0.13,
-    "mfa_gap": 0.10,
-    "compliance_fail": 0.15,
+    "open_severity": 0.20,
+    "critical_age": 0.13,
+    "would_block": 0.11,
+    "data_exposure": 0.13,
+    "agents_unhealthy": 0.12,
+    "mfa_gap": 0.09,
+    "compliance_fail": 0.13,
+    "ueba_anomaly": 0.09,
 }
 
 SEV_POINTS = {"critical": 100.0, "high": 70.0, "medium": 40.0, "low": 15.0}
@@ -220,6 +221,8 @@ class OverviewInsights:
         except Exception:  # noqa: BLE001
             fail = 0.0
 
+        ueba_anomaly = ueba.ueba_component_score(self.db, allowed)
+
         return {
             "open_severity": open_severity,
             "critical_age": critical_age,
@@ -228,6 +231,7 @@ class OverviewInsights:
             "agents_unhealthy": agents_unhealthy,
             "mfa_gap": mfa_gap,
             "compliance_fail": fail,
+            "ueba_anomaly": ueba_anomaly,
         }
 
     def _compliance_frameworks(self, allowed, principal) -> dict:

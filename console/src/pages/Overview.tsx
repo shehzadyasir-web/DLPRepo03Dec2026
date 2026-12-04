@@ -163,6 +163,11 @@ export default function OverviewPage() {
               <Line type="monotone" dataKey="score" stroke={BAND_COLORS[risk?.band ?? "low"]} dot={false} strokeWidth={2} />
             </LineChart>
           </ResponsiveContainer>
+          <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>
+            UEBA anomaly component:{" "}
+            <span className="tabular">{risk?.components?.ueba_anomaly != null ? risk.components.ueba_anomaly.toFixed(1) : "—"}</span>
+            <span className="muted"> / 100</span>
+          </p>
         </div>
         <div className="card">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>

@@ -63,6 +63,7 @@ export type RiskEntity = {
 export type OverviewRisk = {
   score: number;
   band: string;
+  components?: Record<string, number>;
   delta_7d?: number | null;
   delta_30d?: number | null;
   trend: { day: string; score: number }[];

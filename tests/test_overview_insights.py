@@ -18,6 +18,7 @@ def test_overview_risk_shape_and_bounds(client, H):
         "agents_unhealthy",
         "mfa_gap",
         "compliance_fail",
+        "ueba_anomaly",
     ):
         assert k in body["components"]
     assert "trend" in body and isinstance(body["trend"], list)
