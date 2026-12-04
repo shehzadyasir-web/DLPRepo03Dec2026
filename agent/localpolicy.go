@@ -57,8 +57,9 @@ type BundleIdentifier struct {
 	Labels      []string `json:"labels"`
 	Salt        string   `json:"salt"`
 	Hashes      []string `json:"hashes"`
-	SHA256      []string `json:"sha256"`
-	AllowValues []string `json:"allow_values"`
+	SHA256       []string `json:"sha256"`
+	ChunkHashes  []string `json:"chunk_hashes"`
+	AllowValues  []string `json:"allow_values"`
 }
 
 type Bundle struct {
@@ -78,8 +79,11 @@ type Bundle struct {
 	CDEDevicePatterns    []string                    `json:"cde_device_patterns"`
 	AIDomains            []string                    `json:"ai_domains"`
 	SanctionedAIDomains  []string                    `json:"sanctioned_ai_domains"`
-	InspectAllUploads    bool                        `json:"browser_inspect_all_uploads"`
-	Identifiers          map[string]BundleIdentifier `json:"identifiers"`
+	InspectAllUploads       bool                        `json:"browser_inspect_all_uploads"`
+	ScreenshotOnViolation   bool                        `json:"screenshot_on_violation"`
+	ShadowCopyOnViolation   bool                        `json:"shadow_copy_on_violation"`
+	ScreenshotMaxBytes      int64                       `json:"screenshot_max_bytes"`
+	Identifiers             map[string]BundleIdentifier `json:"identifiers"`
 	Rules                []BundleRule                `json:"rules"`
 
 	raw     string
@@ -423,6 +427,10 @@ func (b *Bundle) Evaluate(ev LocalEvent) LocalDecision {
 				if ev.SHA256 != "" && h == ev.SHA256 {
 					hits[id]++
 				}
+			}
+		case "doc_fingerprint":
+			if ev.Text != nil && docFingerprintMatch(*ev.Text, spec.ChunkHashes) {
+				hits[id]++
 			}
 		}
 	}

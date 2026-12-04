@@ -382,7 +382,15 @@ class Policy:
                     if _c and partial_match(text, _c, min_hits=2) >= 2:
                         return [_d.get("sha256", "doc")[:12] + "-partial"]
                     return []
-                idents[iid] = Identifier(iid, "doc_fingerprint", detect, spec={"sha256": data.get("sha256"), "chunks": len(chunks)})
+                chunk_list = sorted(chunks)
+                if len(chunk_list) > 2000:
+                    chunk_list = chunk_list[:2000]
+                idents[iid] = Identifier(
+                    iid,
+                    "doc_fingerprint",
+                    detect,
+                    spec={"sha256": data.get("sha256"), "chunk_hashes": chunk_list, "chunk_count": len(chunks)},
+                )
             elif "pattern" in spec:
                 base = D.make_pattern_detector(str(spec["pattern"]))
                 detect = base

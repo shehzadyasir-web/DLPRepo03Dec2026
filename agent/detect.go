@@ -377,6 +377,62 @@ var edmNorm = regexp.MustCompile(`[\s-]`)
 
 func edmNormalize(v string) string { return strings.ToUpper(edmNorm.ReplaceAllString(v, "")) }
 
+const docChunkSize = 4096
+const docChunkStep = 512
+
+func docChunkHashes(data []byte) []string {
+	if len(data) == 0 {
+		return nil
+	}
+	if len(data) <= docChunkSize {
+		h := sha256.Sum256(data)
+		return []string{hex.EncodeToString(h[:])}
+	}
+	seen := map[string]bool{}
+	var out []string
+	end := len(data) - docChunkSize + 1
+	if end < 1 {
+		end = 1
+	}
+	for i := 0; i < end; i += docChunkStep {
+		slice := data[i : i+docChunkSize]
+		h := sha256.Sum256(slice)
+		hs := hex.EncodeToString(h[:])
+		if !seen[hs] {
+			seen[hs] = true
+			out = append(out, hs)
+		}
+	}
+	return out
+}
+
+func docPartialHits(text string, chunkSet map[string]bool) int {
+	raw := []byte(text)
+	hits := 0
+	for _, h := range docChunkHashes(raw) {
+		if chunkSet[h] {
+			hits++
+		}
+	}
+	return hits
+}
+
+func docFingerprintMatch(text string, chunks []string) bool {
+	if text == "" || len(chunks) == 0 {
+		return false
+	}
+	set := map[string]bool{}
+	for _, c := range chunks {
+		set[c] = true
+	}
+	hits := docPartialHits(text, set)
+	min := 2
+	if len(chunks) < min {
+		min = 1
+	}
+	return hits >= min
+}
+
 func edmDetector(salt string, hashes []string) func(string) []string {
 	set := map[string]bool{}
 	for _, h := range hashes {

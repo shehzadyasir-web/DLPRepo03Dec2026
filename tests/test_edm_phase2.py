@@ -38,4 +38,27 @@ def test_policy_loads_doc_fingerprint(store, tmp_path):
         "channels": {"endpoint": {"mode": "monitor"}, "network": {"mode": "monitor"},
                      "email": {"mode": "monitor"}, "cloud": {"mode": "monitor"}},
     }
-    Policy.from_dict(raw, tmp_path / "policies")
+    pol = Policy.from_dict(raw, tmp_path / "policies")
+    spec = pol.identifiers["DOC"].spec
+    assert spec.get("chunk_hashes") and len(spec["chunk_hashes"]) >= 1
+    assert spec.get("sha256")
+
+
+def test_agent_bundle_includes_edm_hashes(app, store, tmp_path):
+    edm = EdmStore(tmp_path / "edm", store, tmp_path / "policies")
+    r = edm.create_exact("cust", ["TOKEN-1"], "admin")
+    edm.materialize_for_policy(tmp_path / "policies")
+    agents = app.config["AGENTS"]
+    import json
+
+    bundle = agents.policy_bundle(None)["bundle"].split(".")[1]
+    import base64
+
+    pad = "=" * (-len(bundle) % 4)
+    payload = json.loads(base64.urlsafe_b64decode(bundle + pad))
+    # Default policy uses exact_match identifiers from fixtures when unchanged; ensure shape for any exact_match id.
+    for spec in payload.get("identifiers", {}).values():
+        if spec.get("kind") == "exact_match":
+            assert spec.get("salt") and spec.get("hashes")
+        if spec.get("kind") == "doc_fingerprint":
+            assert spec.get("chunk_hashes")
