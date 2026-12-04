@@ -12,6 +12,8 @@ class AgentCommandService:
         self.store = store
 
     def ensure_table(self) -> None:
+        if self.store.db.dialect == "postgresql":
+            return
         self.store.db.execute(
             """CREATE TABLE IF NOT EXISTS agent_commands (
             id INTEGER PRIMARY KEY AUTOINCREMENT, agent_id TEXT NOT NULL, kind TEXT NOT NULL,
