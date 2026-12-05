@@ -1,6 +1,8 @@
 """Phase 2 UEBA baselines and risk component."""
 from __future__ import annotations
 
+import datetime as dt
+
 from dlp import ueba
 
 
@@ -14,6 +16,9 @@ def test_ueba_spike_raises_component(svc):
             "off_hour_ratio": 0.05,
         }
     }
+    now = dt.datetime.now(dt.timezone.utc)
+    created = now.isoformat(timespec="seconds")
+    event = (now - dt.timedelta(hours=2)).isoformat(timespec="seconds")
     for i in range(8):
         svc.store.db.execute(
             "INSERT INTO incidents(dedup_key,created_at,event_ts,channel,source,event_type,severity,user_id,"
@@ -23,8 +28,8 @@ def test_ueba_spike_raises_component(svc):
             "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 f"ueba-{i}",
-                "2026-12-04T03:00:00Z",
-                "2026-12-04T02:30:00Z",
+                created,
+                event,
                 "endpoint",
                 "test",
                 "file_copy",
@@ -42,7 +47,7 @@ def test_ueba_spike_raises_component(svc):
                 None,
                 1,
                 "2027-01-01T00:00:00Z",
-                "2026-12-04T03:00:00Z",
+                created,
                 "[]",
                 "[]",
                 False,

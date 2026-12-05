@@ -673,9 +673,14 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     @app.get("/api/overview/kpis")
     @auth("incident.read")
     def overview_kpis():
+        days = request.args.get("days", "30")
+        try:
+            days_i = int(days)
+        except ValueError:
+            return jsonify(error="invalid days"), 400
         ins = OverviewInsights(
             OverviewContext(store=store, accounts=accounts, svc=svc, agents=agents, pci=pci, settings=cfg))
-        return jsonify(ins.kpis_payload(g.principal))
+        return jsonify(ins.kpis_payload(g.principal, days_i))
 
     @app.get("/api/ueba/user/<path:username>")
     @auth("incident.read")
@@ -1341,7 +1346,13 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     def load_fixtures():
         if not dev_only():
             return jsonify(error="not found"), 404
-        from .dev_seed import backfill_shadow_copies, seed_demo_agents, seed_demo_edm, seed_demo_policy
+        from .dev_seed import (
+            backfill_shadow_copies,
+            seed_demo_agents,
+            seed_demo_edm,
+            seed_demo_policy,
+            seed_demo_resolutions,
+        )
         from .fixture_rebase import align_incident_created_at, rebase_corpus
         from .fixtures import load_corpus
 
@@ -1365,6 +1376,7 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
             except Exception as ex:  # noqa: BLE001
                 out["demo_policy_error"] = str(ex)
             out["shadow_backfill"] = backfill_shadow_copies(store)
+        out["demo_resolutions"] = seed_demo_resolutions(store)
         out["demo_agents"] = seed_demo_agents(agents)
         try:
             out["demo_edm"] = seed_demo_edm(edm, g.principal.username)

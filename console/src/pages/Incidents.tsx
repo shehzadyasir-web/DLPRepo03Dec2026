@@ -144,7 +144,10 @@ export default function IncidentsPage() {
             <tbody>
               {items.map((i) => (
                 <tr key={i.id} onClick={() => openDrawer(i.id)} className={openId === i.id ? "row-active" : ""}>
-                  <td><code>{i.id}</code> · {i.outcome}</td>
+                  <td className="incident-finding-cell">
+                    <code className="incident-id" title={i.id}>{i.id}</code>
+                    <span className="muted"> · {i.outcome}</span>
+                  </td>
                   <td className="muted">{i.destination || "—"}</td>
                   <td className="muted">{relativeTime(i.created_at)}</td>
                   <td>{i.channel}</td>
@@ -208,7 +211,10 @@ function DrawerBody({ selected, tab, setTab, lineage, busy, onClose, onAssign, o
   return (
     <>
       <div className="drawer-head">
-        <h2 style={{ margin: 0 }}>{selected.rules?.[0]?.name || selected.id}</h2>
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <h2 style={{ margin: 0 }}>{selected.rules?.[0]?.name || "Incident"}</h2>
+          <code className="incident-id" title={selected.id}>{selected.id}</code>
+        </div>
         <button type="button" className="secondary" onClick={onClose}>Close</button>
       </div>
       <p>

@@ -74,6 +74,9 @@ export type OverviewRisk = {
 export type OverviewKpis = {
   mttr_hours?: number | null;
   mttc_hours?: number | null;
+  mttir_hours?: number | null;
+  users_involved?: number;
+  range_days?: number;
   actions: { block: number; warn: number; audit: number };
   by_channel: Record<string, number>;
   by_data_type: Record<string, number>;

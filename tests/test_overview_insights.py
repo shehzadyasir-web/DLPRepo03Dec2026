@@ -38,6 +38,10 @@ def test_overview_kpis(client, H):
         assert k in body["by_data_type"]
     assert "top_triggered_policies" in body
     assert "false_positive_rate" in body
+    assert body.get("users_involved", 0) >= 1
+    assert body.get("mttr_hours") is not None or body.get("mttc_hours") is not None
+    narrow = client.get("/api/overview/kpis?days=1", headers=H("sam")).json
+    assert narrow.get("range_days") == 1
     assert client.get("/api/overview/kpis", headers=H("eli")).status_code == 200  # channel-scoped analyst
 
 

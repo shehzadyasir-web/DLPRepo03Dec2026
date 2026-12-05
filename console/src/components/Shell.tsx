@@ -2,7 +2,14 @@ import { ReactNode, useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { Me, setToken } from "../api";
 import { can } from "../lib/perm";
+import { OverviewRangeDays, useOverviewRange } from "../lib/overviewRange";
 import "./Shell.css";
+
+const HEADER_RANGES: { days: OverviewRangeDays; label: string }[] = [
+  { days: 1, label: "Last 24 hours" },
+  { days: 7, label: "Last 7 days" },
+  { days: 30, label: "Last 30 days" },
+];
 
 type NavItem = { to: string; label: string; icon: string; perm?: string };
 type NavGroup = { title: string; items: NavItem[] };
@@ -46,7 +53,7 @@ export default function Shell({ me, children }: { me: Me; children: ReactNode })
   const loc = useLocation();
   const [dark, setDark] = useState(() => localStorage.getItem("dlp-theme") === "dark");
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem("dlp-sidebar") === "1");
-  const [range, setRange] = useState("7");
+  const { days: rangeDays, setDays: setRangeDays } = useOverviewRange();
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
@@ -127,10 +134,16 @@ export default function Shell({ me, children }: { me: Me; children: ReactNode })
           <header className="top-bar">
             <input className="search" placeholder="Search incidents, policies…" aria-label="Global search" />
             <div className="top-bar-actions">
-              <select value={range} onChange={(e) => setRange(e.target.value)} aria-label="Date range">
-                <option value="7">Last 7 days</option>
-                <option value="30">Last 30 days</option>
-                <option value="90">Last 90 days</option>
+              <select
+                value={String(rangeDays)}
+                onChange={(e) => setRangeDays(Number(e.target.value) as OverviewRangeDays)}
+                aria-label="Date range"
+              >
+                {HEADER_RANGES.map((r) => (
+                  <option key={r.days} value={r.days}>
+                    {r.label}
+                  </option>
+                ))}
               </select>
               <button type="button" className="secondary" onClick={() => setDark((d) => !d)}>
                 Theme

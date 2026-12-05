@@ -145,6 +145,40 @@ def seed_demo_policy(svc, store) -> dict:
     return {"draft_version": v, "activated": True, "custom_rules": rule_ids, "tag": _DEMO_POLICY_TAG}
 
 
+def seed_demo_resolutions(store, *, fraction: float = 0.24) -> int:
+    """Mark a slice of open incidents resolved with realistic close times (demo MTTR/MTTC widgets)."""
+    import random
+
+    rows = store.db.execute(
+        "SELECT seq, created_at FROM incidents WHERE status IN ('open','in_progress') AND resolved_at IS NULL "
+        "ORDER BY seq",
+    )
+    rng = random.Random(42)
+    n = 0
+    outcomes = [
+        ("resolved", "Contained and closed in demo review"),
+        ("resolved", "Policy violation remediated"),
+        ("resolved", "Analyst closed after containment"),
+        ("accepted_risk", "Risk accepted with manager approval"),
+    ]
+    for r in rows or []:
+        if rng.random() > fraction:
+            continue
+        try:
+            created = dt.datetime.fromisoformat(str(r["created_at"]).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        hours = rng.uniform(1.5, 52.0)
+        resolved = created + dt.timedelta(hours=hours)
+        st, res = rng.choice(outcomes)
+        store.db.execute(
+            "UPDATE incidents SET status = ?, resolved_at = ?, resolution = ?, updated_at = ? WHERE seq = ?",
+            (st, resolved.isoformat(timespec="seconds"), res, resolved.isoformat(timespec="seconds"), r["seq"]),
+        )
+        n += 1
+    return n
+
+
 def backfill_shadow_copies(store, *, limit: int = 8) -> int:
     """Populate shadow copies from redacted evidence samples so dev Search returns hits."""
     rows = store.db.execute(

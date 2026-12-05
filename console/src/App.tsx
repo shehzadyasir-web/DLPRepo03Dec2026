@@ -15,6 +15,7 @@ import DetectionPage from "./pages/Detection";
 import ConnectorsPage from "./pages/Connectors";
 import SearchPage from "./pages/Search";
 import { Me, api, getToken } from "./api";
+import { OverviewRangeProvider } from "./lib/overviewRange";
 
 export default function App() {
   const [me, setMe] = useState<Me | null>(null);
@@ -36,8 +37,9 @@ export default function App() {
   if (!me) return <LoginPage onLogin={setMe} />;
 
   return (
-    <Shell me={me}>
-      <Routes>
+    <OverviewRangeProvider>
+      <Shell me={me}>
+        <Routes>
         <Route path="/" element={<OverviewPage />} />
         <Route path="/incidents" element={<IncidentsPage />} />
         <Route path="/search" element={<SearchPage />} />
@@ -51,7 +53,8 @@ export default function App() {
         <Route path="/reports" element={<ReportsPage me={me} />} />
         <Route path="/health" element={<HealthPage me={me} />} />
         <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </Shell>
+        </Routes>
+      </Shell>
+    </OverviewRangeProvider>
   );
 }

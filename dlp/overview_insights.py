@@ -137,9 +137,11 @@ class OverviewInsights:
             "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         }
 
-    def kpis_payload(self, principal) -> dict:
+    def kpis_payload(self, principal, days: int = 30) -> dict:
         allowed = principal.channels or None
-        body = self._extra_kpis(allowed)
+        days = max(1, min(90, int(days)))
+        body = self._extra_kpis(allowed, days)
+        body["range_days"] = days
         body["generated_at"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
         return body
 
@@ -342,30 +344,38 @@ class OverviewInsights:
             out[k] = series
         return out
 
-    def _extra_kpis(self, allowed: list[str] | None) -> dict:
-        wh, args = _channel_where(allowed)
-        end = dt.datetime.now(dt.timezone.utc).date().isoformat()
-        start = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=30)).date().isoformat()
-        rep = Reports(self.ctx.store).summary(ReportParams.build(start, end, allowed, allowed))
+    def _kpi_range(self, days: int) -> tuple[str, str]:
+        now = dt.datetime.now(dt.timezone.utc)
+        if days == 1:
+            start = now - dt.timedelta(hours=24)
+            return start.isoformat(timespec="seconds"), now.isoformat(timespec="seconds")
+        start = (now - dt.timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        return start.date().isoformat(), now.isoformat(timespec="seconds")
+
+    def _extra_kpis(self, allowed: list[str] | None, days: int = 30) -> dict:
+        frm, to = self._kpi_range(days)
+        params = ReportParams.build(frm, to, allowed, allowed)
+        w, a = params.where()
+        rep = Reports(self.ctx.store).summary(params)
         qual = rep.get("quality", {})
         actions = {"block": 0, "warn": 0, "audit": 0}
         rows = self.db.execute(
-            f"SELECT effective_action, COUNT(*) AS n FROM incidents WHERE created_at >= ?{wh} GROUP BY effective_action",
-            [start] + args,
+            f"SELECT effective_action, COUNT(*) AS n FROM incidents WHERE {w} GROUP BY effective_action",
+            a,
         )
         for r in rows:
-            a = (r["effective_action"] or "alert").lower()
-            if a in ("block", "quarantine"):
+            act = (r["effective_action"] or "alert").lower()
+            if act in ("block", "quarantine"):
                 actions["block"] += int(r["n"])
-            elif a in ("warn", "alert"):
+            elif act in ("warn", "alert"):
                 actions["warn"] += int(r["n"])
             else:
                 actions["audit"] += int(r["n"])
 
         by_type = {"pan": 0, "nric_mykad": 0, "credentials": 0, "pii": 0}
         type_rows = self.db.execute(
-            f"SELECT has_pan, has_sad, rules FROM incidents WHERE created_at >= ?{wh}",
-            [start] + args,
+            f"SELECT has_pan, has_sad, rules FROM incidents WHERE {w}",
+            a,
         )
         for r in type_rows:
             if int(r.get("has_pan") or 0):
@@ -403,9 +413,14 @@ class OverviewInsights:
             for t in (rep.get("top_rules") or [])[:8]
         ]
 
+        users_row = self.db.execute(f"SELECT COUNT(DISTINCT user_id) AS n FROM incidents WHERE {w}", a)
+        users_involved = int(users_row[0]["n"]) if users_row else 0
+
         return {
             "mttr_hours": qual.get("median_hours_to_close"),
             "mttc_hours": qual.get("mean_hours_to_close"),
+            "mttir_hours": qual.get("median_hours_to_close"),
+            "users_involved": users_involved,
             "actions": actions,
             "by_channel": rep.get("totals", {}).get("by_channel", {}),
             "by_data_type": by_type,

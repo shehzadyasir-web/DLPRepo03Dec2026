@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Cell, Pie, PieChart, ResponsiveContainer } from "recharts";
 import PageHeader from "../components/PageHeader";
+import { fmtPassRatePct } from "../lib/pct";
 import { api } from "../api";
 
 type Control = {
@@ -50,10 +51,10 @@ export default function CompliancePage() {
   }, [pack]);
   const score = useMemo(() => {
     const p = pack as (Pack & { pass_rate_pct?: number }) | null;
-    if (p?.pass_rate_pct != null) return Math.round(p.pass_rate_pct);
+    if (p?.pass_rate_pct != null) return p.pass_rate_pct;
     const s = pack?.summary || {};
     const scored = (s.PASS || 0) + (s.ACTION || 0) + (s.FAIL || 0);
-    return scored ? Math.round(((s.PASS || 0) / scored) * 100) : 0;
+    return scored ? Math.round(((s.PASS || 0) / scored) * 1000) / 10 : 0;
   }, [pack]);
 
   return (
@@ -68,7 +69,7 @@ export default function CompliancePage() {
         <div style={{ display: "grid", gridTemplateColumns: "minmax(200px, 260px) 1fr", gap: 16, marginBottom: 16 }}>
           <div className="card">
             <h3 className="card-title">Score</h3>
-            <div className="kpi-value">{score}%</div>
+            <div className="kpi-value">{fmtPassRatePct(score)}%</div>
             <ResponsiveContainer width="100%" height={160}>
               <PieChart>
                 <Pie data={ring} dataKey="value" nameKey="name" innerRadius={45} outerRadius={70}>

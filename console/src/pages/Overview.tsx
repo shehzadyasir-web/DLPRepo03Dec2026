@@ -19,6 +19,8 @@ import {
 } from "recharts";
 import PageHeader from "../components/PageHeader";
 import { Overview, OverviewComplianceRate, OverviewKpis, OverviewRisk, RiskEntity, api } from "../api";
+import { useOverviewRange } from "../lib/overviewRange";
+import { fmtPassRatePct } from "../lib/pct";
 
 const SEV_ORDER = ["critical", "high", "medium", "low"];
 const SEV_COLORS: Record<string, string> = {
@@ -56,12 +58,6 @@ const DATA_TYPE_LABELS: Record<string, string> = {
 
 type TrendDay = { day: string; total?: number; network?: number; email?: number; endpoint?: number; cloud?: number };
 
-const TREND_RANGES = [
-  { days: 1, label: "24h" },
-  { days: 7, label: "7d" },
-  { days: 30, label: "30d" },
-] as const;
-
 function trendDayLabel(day: string | undefined) {
   if (!day) return "";
   const d = day.slice(0, 10);
@@ -75,8 +71,7 @@ export default function OverviewPage() {
   const [kpis, setKpis] = useState<OverviewKpis | null>(null);
   const [compliance, setCompliance] = useState<OverviewComplianceRate | null>(null);
   const [trend, setTrend] = useState<TrendDay[]>([]);
-  const [riskDays, setRiskDays] = useState(30);
-  const [trendRange, setTrendRange] = useState<(typeof TREND_RANGES)[number]["days"]>(30);
+  const { days: trendRange, setDays: setTrendRange } = useOverviewRange();
   const [histMode, setHistMode] = useState<"realtime" | "historical">("historical");
   const [stackBy, setStackBy] = useState<"channel" | "severity">("channel");
   const [err, setErr] = useState("");
@@ -98,9 +93,9 @@ export default function OverviewPage() {
     Promise.all([
       api<Overview>("/api/overview"),
       api<{ trend?: TrendDay[] }>(`/api/reports/summary?${qs}`),
-      api<OverviewRisk>(`/api/overview/risk?days=${riskDays}`).catch(() => null),
-      api<OverviewComplianceRate>(`/api/overview/compliance-rate?days=${riskDays}`).catch(() => null),
-      api<OverviewKpis>("/api/overview/kpis").catch(() => null),
+      api<OverviewRisk>(`/api/overview/risk?days=${trendRange}`).catch(() => null),
+      api<OverviewComplianceRate>(`/api/overview/compliance-rate?days=${trendRange}`).catch(() => null),
+      api<OverviewKpis>(`/api/overview/kpis?days=${trendRange}`).catch(() => null),
     ])
       .then(([ov, rep, rk, comp, kpi]) => {
         setData(ov);
@@ -110,7 +105,7 @@ export default function OverviewPage() {
         if (kpi) setKpis(kpi);
       })
       .catch((e) => setErr(e.message));
-  }, [riskDays, trendRange]);
+  }, [trendRange]);
 
   const donut = useMemo(() => {
     const ob = data?.open_by_severity || {};
@@ -155,9 +150,9 @@ export default function OverviewPage() {
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
             <h3 className="card-title">Organisation risk score</h3>
             <div className="segmented">
-              {([7, 30, 90] as const).map((d) => (
-                <button key={d} type="button" className={riskDays === d ? "on" : ""} onClick={() => setRiskDays(d)}>
-                  {d}d
+              {([1, 7, 30] as const).map((d) => (
+                <button key={d} type="button" className={trendRange === d ? "on" : ""} onClick={() => setTrendRange(d)}>
+                  {d === 1 ? "24h" : `${d}d`}
                 </button>
               ))}
             </div>
@@ -190,7 +185,7 @@ export default function OverviewPage() {
         <div className="card">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <h3 className="card-title">Compliance rate</h3>
-            <span className="kpi-value tabular">{compliance?.overall_pct ?? "—"}%</span>
+            <span className="kpi-value tabular">{fmtPassRatePct(compliance?.overall_pct)}%</span>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 12, marginTop: 8 }}>
             {FW_META.map((fw) => {
@@ -212,7 +207,7 @@ export default function OverviewPage() {
                       </Pie>
                     </PieChart>
                   </ResponsiveContainer>
-                  <div className="tabular" style={{ textAlign: "center", fontWeight: 600 }}>{pct}%</div>
+                  <div className="tabular" style={{ textAlign: "center", fontWeight: 600 }}>{fmtPassRatePct(pct)}%</div>
                   <div className="muted" style={{ fontSize: 11, textAlign: "center" }}>
                     {ring ? `${ring.pass} pass · ${ring.action} action · ${ring.fail} fail` : "—"}
                   </div>
@@ -230,8 +225,16 @@ export default function OverviewPage() {
       </section>
 
       <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 16, marginBottom: 16 }}>
-        <KpiTile label="MTTR (h)" value={fmtHours(kpis?.mttr_hours)} />
-        <KpiTile label="MTTC (h)" value={fmtHours(kpis?.mttc_hours)} />
+        <KpiTile
+          label="MTTIR (h)"
+          value={fmtHours(kpis?.mttir_hours ?? kpis?.mttr_hours)}
+          emptyLabel="No closed incidents"
+        />
+        <KpiTile
+          label="MTTC (h)"
+          value={fmtHours(kpis?.mttc_hours)}
+          emptyLabel="No closed incidents"
+        />
         <KpiTile label="Blocked" value={kpis?.actions?.block} />
         <KpiTile label="Warned" value={kpis?.actions?.warn} />
         <KpiTile label="Audited" value={kpis?.actions?.audit} />
@@ -299,9 +302,9 @@ export default function OverviewPage() {
           <h3 className="card-title">Incidents over time</h3>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
             <div className="segmented">
-              {TREND_RANGES.map((r) => (
-                <button key={r.label} type="button" className={trendRange === r.days ? "on" : ""} onClick={() => setTrendRange(r.days)}>
-                  {r.label}
+              {([1, 7, 30] as const).map((d) => (
+                <button key={d} type="button" className={trendRange === d ? "on" : ""} onClick={() => setTrendRange(d)}>
+                  {d === 1 ? "24h" : `${d}d`}
                 </button>
               ))}
             </div>
@@ -346,9 +349,9 @@ export default function OverviewPage() {
             <p className="muted">Volume and items across monitored channels (synthetic metrics in dev).</p>
           </div>
           <div className="segmented">
-            {TREND_RANGES.map((r) => (
-              <button key={`data-${r.label}`} type="button" className={trendRange === r.days ? "on" : ""} onClick={() => setTrendRange(r.days)}>
-                {r.label}
+            {([1, 7, 30] as const).map((d) => (
+              <button key={`data-${d}`} type="button" className={trendRange === d ? "on" : ""} onClick={() => setTrendRange(d)}>
+                {d === 1 ? "24h" : `${d}d`}
               </button>
             ))}
           </div>
@@ -382,7 +385,10 @@ export default function OverviewPage() {
 
       <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 16 }}>
         <BottomKpi label="Data volume" value={`${totalGb(areaData)} GB`} />
-        <BottomKpi label="Users monitored" value={data?.queue?.by_assignee?.length ?? "—"} />
+        <BottomKpi
+          label="Users involved"
+          value={kpis?.users_involved != null ? kpis.users_involved.toLocaleString() : "No users in range"}
+        />
         <BottomKpi label="Endpoints monitored" value={agents?.total != null ? `${healthy ?? 0} / ${agents.total}` : "—"} />
         <div className="card">
           <div className="muted">Channels</div>
@@ -400,11 +406,24 @@ function chartMuted() {
   return getComputedStyle(document.documentElement).getPropertyValue("--text-muted").trim() || "#8d8ca7";
 }
 
-function KpiTile({ label, value, suffix, trend }: { label: string; value?: number; suffix?: string; trend?: string }) {
+function KpiTile({
+  label,
+  value,
+  suffix,
+  trend,
+  emptyLabel = "—",
+}: {
+  label: string;
+  value?: number;
+  suffix?: string;
+  trend?: string;
+  emptyLabel?: string;
+}) {
+  const display = value != null && !Number.isNaN(value) ? `${value}${suffix ?? ""}` : emptyLabel;
   return (
     <div className="card">
       <div className="muted">{label}</div>
-      <div className="kpi-value tabular">{value ?? "—"}{suffix ?? ""}</div>
+      <div className="kpi-value tabular" style={display === emptyLabel ? { fontSize: 18 } : undefined}>{display}</div>
       {trend ? <span className="trend-up">{trend}</span> : null}
     </div>
   );

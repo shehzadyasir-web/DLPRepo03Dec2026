@@ -161,8 +161,9 @@ def user_profile(
     sparkline: list[dict[str, int | str]] = []
     for offset in range(13, -1, -1):
         day = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=offset)).date().isoformat()
+        day_col = "(event_ts AT TIME ZONE 'UTC')::date" if db.dialect == "postgresql" else "substr(event_ts,1,10)"
         cnt = db.execute(
-            f"SELECT COUNT(*) AS n FROM incidents WHERE user_id = ? AND substr(event_ts,1,10) = ?{wh}",
+            f"SELECT COUNT(*) AS n FROM incidents WHERE user_id = ? AND {day_col} = ?{wh}",
             [user, day] + args,
         )
         sparkline.append({"day": day, "count": int(cnt[0]["n"]) if cnt else 0})

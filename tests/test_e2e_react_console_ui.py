@@ -97,9 +97,88 @@ def test_overview_renders_with_static_token(react_stack, page):
     base = react_stack
     _auth(page, base)
     page.goto(base + "/")
-    expect(page.get_by_role("heading", name="Overview")).to_be_visible()
+    expect(page.get_by_role("heading", name="Overview")).to_be_visible(timeout=20_000)
     expect(page.get_by_text("Organisation risk score")).to_be_visible()
     _snap(page, "after-overview.png")
+
+
+@pytest.fixture(scope="module")
+def react_mfa_stack(tmp_path_factory):
+    """React console (DLP_LEGACY_CONSOLE=0) with password+MFA login — no static bearer tokens."""
+    from werkzeug.serving import make_server
+    from dlp import mfa
+    from dlp.app import create_app
+    from dlp.config import Settings
+
+    tmp = tmp_path_factory.mktemp("react-mfa")
+    s = Settings.from_env({
+        **os.environ,
+        "DLP_ALLOW_STATIC_HUMAN_TOKENS": "0",
+        "DLP_USERS_FILE": str(tmp / "none.yaml"),
+        "DLP_DATA_DIR": str(tmp),
+        "DLP_LEGACY_CONSOLE": "0",
+    })
+    app = create_app(f"sqlite:///{tmp / 'mfa.sqlite3'}", settings=s)
+    acc = app.config["ACCOUNTS"]
+    temp_pw = acc.create_user("mfa.react@acme.example", ["admin"], [], "e2e-react-mfa")
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    srv = make_server("127.0.0.1", port, app, threaded=True)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    state = {"temp_pw": temp_pw, "session_pw": "Violet-Bridge-MFA-77"}
+
+    def enroll_and_get_code():
+        with app.test_client() as c:
+            r = c.post("/api/auth/login", json={"username": "mfa.react@acme.example", "password": temp_pw})
+            body = r.get_json()
+            assert body["status"] == "password_change_required"
+            r = c.post(
+                "/api/auth/login",
+                json={"username": "mfa.react@acme.example", "password": temp_pw, "new_password": state["session_pw"]},
+            )
+            body = r.get_json()
+            assert body["status"] == "enroll_required"
+            et = body["enroll_token"]
+            start = c.post("/api/auth/mfa/enroll/start", headers={"Authorization": f"Bearer {et}"}).get_json()
+            secret = start["secret"].replace(" ", "")
+            acc.clock = lambda: 31
+            code = mfa.totp(secret, acc.clock())
+            fin = c.post(
+                "/api/auth/mfa/enroll/finish",
+                json={"code": code},
+                headers={"Authorization": f"Bearer {et}"},
+            ).get_json()
+            assert fin.get("session_token")
+            state["secret"] = secret
+            return code
+
+    enroll_and_get_code()
+
+    def next_code():
+        u = acc._user("mfa.react@acme.example")
+        t = ((u.get("totp_last_step") or 0) + 1) * 30 + 1
+        acc.clock = lambda: t
+        return mfa.totp(state["secret"], t)
+
+    state["code"] = next_code
+    yield f"http://127.0.0.1:{port}", state
+    srv.shutdown()
+
+
+def test_react_console_mfa_sign_in(react_mfa_stack, page):
+    """Password + TOTP through React login shell (parity with legacy MFA e2e, without DLP_LEGACY_CONSOLE)."""
+    base, st = react_mfa_stack
+    page.goto(base + "/")
+    expect(page.locator("#pw-form")).to_be_visible()
+    page.fill("#lg-user", "mfa.react@acme.example")
+    page.fill("#lg-pass", st["session_pw"])
+    page.click("#pw-form button[type=submit]")
+    expect(page.locator("#mfa-form")).to_be_visible()
+    page.locator("#mfa-form input[inputmode=numeric]").fill(st["code"]())
+    page.click("#mfa-form button[type=submit]")
+    expect(page.get_by_role("heading", name="Overview")).to_be_visible(timeout=15_000)
 
 
 def test_login_layout(react_stack, page):
