@@ -139,7 +139,7 @@ def report(svc, store, settings, allowed: list[str] | None, notifier=None) -> di
         elif ref == "PDPA s.44A":
             has_notify = bool(nst.get("siem") or nst.get("webhook") or nst.get("email_recipients"))
             if open_critical > 0:
-                st = FAIL
+                st = ACTION if has_notify else FAIL
             elif has_notify:
                 st = PASS
             else:

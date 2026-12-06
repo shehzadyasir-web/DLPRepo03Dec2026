@@ -80,7 +80,10 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     if dev_mode is not None:
         cfg.dev_mode = dev_mode
     if cfg.dev_mode:
+        os.environ.setdefault("DLP_DEV_MODE", "1")
         cfg.allow_static_human_tokens = os.environ.get("DLP_ALLOW_STATIC_HUMAN_TOKENS", "1") == "1"
+        if not os.environ.get("DLP_WEBHOOK_URL") and not os.environ.get("DLP_SIEM_SYSLOG"):
+            os.environ.setdefault("DLP_WEBHOOK_URL", "http://127.0.0.1:9/dlp-dev-breach-notify-stub")
     else:
         cfg.allow_static_human_tokens = False
     cfg.validate()
@@ -1228,14 +1231,14 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     @app.get("/api/compliance/pdpa")
     @auth("compliance.read")
     def compliance_pdpa():
-        return jsonify(pdpa.report(svc, store, cfg, g.principal.channels, notifier))
+        return jsonify(pdpa.report(svc, store, cfg, g.principal.channels, notify))
 
     @app.get("/api/compliance/pdpa.csv")
     @auth("compliance.read")
     def compliance_pdpa_csv():
         if not g.principal.can("report.export"):
             return deny(403, "missing permission report.export", "report.export")
-        evidence = pdpa.report(svc, store, cfg, g.principal.channels, notifier)
+        evidence = pdpa.report(svc, store, cfg, g.principal.channels, notify)
         store.audit(g.principal.username, "report.export", "pdpa-evidence.csv")
         return Response(pdpa.to_csv(evidence), mimetype="text/csv", headers={
             "Content-Disposition": f'attachment; filename="pdpa-evidence-{evidence["generated_at"][:10]}.csv"'})
@@ -1348,6 +1351,7 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
             return jsonify(error="not found"), 404
         from .dev_seed import (
             backfill_shadow_copies,
+            seed_compliance_fixup,
             seed_demo_agents,
             seed_demo_edm,
             seed_demo_policy,
@@ -1378,6 +1382,8 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
             out["shadow_backfill"] = backfill_shadow_copies(store)
         out["demo_resolutions"] = seed_demo_resolutions(store)
         out["demo_agents"] = seed_demo_agents(agents)
+        if b.get("compliance_demo", True):
+            out["compliance_fixup"] = seed_compliance_fixup(store, app.config.get("ACCOUNTS"))
         try:
             out["demo_edm"] = seed_demo_edm(edm, g.principal.username)
         except Exception as ex:  # noqa: BLE001

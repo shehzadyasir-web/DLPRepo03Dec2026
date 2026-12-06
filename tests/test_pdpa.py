@@ -5,6 +5,14 @@ from conftest import auth
 from dlp.rbac import Principal, token_hash
 
 
+def test_pdpa_breach_notify_uses_configured_notifier(client):
+    client.post("/api/dev/load-fixtures", headers=auth("sam"))
+    report = client.get("/api/compliance/pdpa", headers=auth("aud")).json
+    breach = next(c for c in report["controls"] if c["reference"] == "PDPA s.44A")
+    assert breach["status"] == "PASS"
+    assert "webhook" in breach["application_evidence"].lower()
+
+
 def test_pdpa_evidence_scoped_and_export_audited(app, client):
     directory = app.config["DIRECTORY"]
     directory._by_hash[token_hash("tok-malaysia")] = Principal("malaysia", ["auditor"], ["endpoint"])

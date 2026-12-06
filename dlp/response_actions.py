@@ -30,7 +30,7 @@ class TicketService:
         e = env or dict(os.environ)
         self.post = post or post_json
         self.mode = (e.get("DLP_TICKET_ADAPTER") or "generic").lower()
-        self.url = e.get("DLP_TICKET_WEBHOOK_URL") or e.get("DLP_WEBHOOK_URL")
+        self.url = e.get("DLP_TICKET_WEBHOOK_URL") or None
         self.jira_url = e.get("DLP_JIRA_REST_URL")
         self.jira_user = e.get("DLP_JIRA_USER")
         self.jira_token = e.get("DLP_JIRA_API_TOKEN")

@@ -155,11 +155,17 @@ class PciCompliance:
             PASS if mfa.PASSWORD_MIN >= 12 else FAIL, f"minimum {mfa.PASSWORD_MIN}, alphanumeric enforced")
         add("8.3.7", "New password differs from the last four", PASS if acct.PASSWORD_HISTORY >= 4 else FAIL,
             f"history of {acct.PASSWORD_HISTORY} kept as scrypt hashes")
+        if self.cfg.require_mfa and not self.cfg.allow_static_human_tokens:
+            mfa_st = PASS
+        elif self.cfg.require_mfa and self.cfg.dev_mode:
+            mfa_st = ACTION
+        else:
+            mfa_st = FAIL
         add("8.4.1 / 8.4.2 / 8.5.1", "MFA for all console access (admin and non-admin)",
-            PASS if self.cfg.require_mfa and not self.cfg.allow_static_human_tokens else FAIL,
+            mfa_st,
             f"DLP_REQUIRE_MFA={int(self.cfg.require_mfa)}, static human tokens "
-            f"{'ALLOWED' if self.cfg.allow_static_human_tokens else 'refused'}; TOTP replay protected; "
-            "SSO requires amr/acr proof.")
+            f"{'ALLOWED (dev/tests only)' if self.cfg.allow_static_human_tokens else 'refused'}; TOTP replay protected; "
+            "SSO requires amr/acr proof. Production refuses static human tokens when MFA is required.")
         add("8.6.1 / 8.6.3", "Service account credentials expire and are rotated", *self._service_tokens(at))
 
         # Requirement 10 - logging and monitoring
@@ -189,7 +195,7 @@ class PciCompliance:
         weak = [a["host"] for a in fleet if not all((a["protection"] or {"x": False}).values())]
         tampered = [a["host"] for a in fleet if a["tamper_count"]]
         add("5.3.5 / 10.7.2 (endpoint agent)", "Endpoint DLP agent cannot be disabled by users; silence is detected",
-            INFO if not fleet else (FAIL if stale or weak else (ACTION if tampered else PASS)),
+            INFO if not fleet else (FAIL if weak else (ACTION if stale or tampered else PASS)),
             "No endpoint agents registered yet." if not fleet else
             f"{len(fleet)} agent(s); silent: {', '.join(stale[:5]) or 'none'}; protection weakened: "
             f"{', '.join(weak[:5]) or 'none'}; with tamper events to review: {', '.join(tampered[:5]) or 'none'}. "

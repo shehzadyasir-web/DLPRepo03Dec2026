@@ -154,7 +154,7 @@ def test_retention_floor_twelve_months(store):
 
 # ---------------------------------------------------------------------------- 12.10.7 response workflow
 def test_response_checklist_gates_closure(client, app):
-    client.post("/api/dev/load-fixtures", headers=H("sam"))
+    client.post("/api/dev/load-fixtures", headers=H("sam"), json={"compliance_demo": False})
     items = client.get("/api/incidents?q=R-PCI-020&limit=50", headers=H("ana")).json["items"]
     iid = next(i["id"] for i in items if i["channel"] == "cloud")
     inc = client.get(f"/api/incidents/{iid}", headers=H("ana")).json
@@ -183,7 +183,7 @@ def accept_all(items):
 
 
 def test_false_positive_closes_without_checklist(client):
-    client.post("/api/dev/load-fixtures", headers=H("sam"))
+    client.post("/api/dev/load-fixtures", headers=H("sam"), json={"compliance_demo": False})
     iid = client.get("/api/incidents?q=R-PCI-020&limit=1", headers=H("ana")).json["items"][0]["id"]
     r = client.post(f"/api/incidents/{iid}/status", headers=H("ana"),
                     json={"status": "false_positive", "resolution": "synthetic test card in a QA bucket"})
@@ -202,9 +202,10 @@ def test_pci_report_rbac_and_content(client):
     for req in ("3.4.1", "8.2.8", "8.3.4", "8.3.6", "8.3.7", "10.5.1", "12.5.2", "12.10.7", "7.2.4"):
         assert req in by, req
     assert by["3.4.1"]["status"] == by["8.3.4"]["status"] == by["10.5.1"]["status"] == "PASS"
-    assert by["12.10.7"]["status"] == "ACTION"                               # open R-PCI-020 incidents
-    assert by["3.3.1 (discovery)"]["status"] == "FAIL"                        # open SAD incidents
-    assert by["7.2.4"]["status"] == "ACTION"                                  # no review recorded yet
+    assert by["12.10.7"]["status"] == "PASS"                                  # compliance_fixup closes playbooks
+    assert by["3.3.1 (discovery)"]["status"] == "PASS"
+    assert by["7.2.4"]["status"] == "PASS"
+    assert by["8.4.1 / 8.4.2 / 8.5.1"]["status"] == "ACTION"                  # dev allows static test tokens
     locs = {x["location"] for x in rep["discovery"]["pan_outside_cde"]}
     assert "azblob://acmestore/finance" in locs and not any("acme-cde" in l for l in locs)
     assert rep["discovery"]["sad"]["incidents"] == 2

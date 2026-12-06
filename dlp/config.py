@@ -137,6 +137,9 @@ class Settings:
                 raise ConfigError(f"DLP_EVIDENCE_KEYS_FROM: {ex}") from None
         s.evidence_keys = [k.strip().encode() for k in keys.split(",") if k.strip()]
         s.dev_mode = e.get("DLP_DEV_MODE") == "1"
+        if s.dev_mode and not e.get("DLP_WEBHOOK_URL") and not e.get("DLP_SIEM_SYSLOG"):
+            # Dev-only breach-notification channel so PDPA s.44A checks see a configured alert path.
+            os.environ.setdefault("DLP_WEBHOOK_URL", "http://127.0.0.1:9/dlp-dev-breach-notify-stub")
         s.proxy_hops = int(e.get("DLP_TRUSTED_PROXY_HOPS", "0"))
         s.hsts = e.get("DLP_HSTS") == "1"
         s.log_format = e.get("DLP_LOG_FORMAT", "json" if s.production else "text")

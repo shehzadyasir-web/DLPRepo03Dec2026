@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import datetime as dt
 import os
 import socket
 import sys
@@ -121,8 +122,10 @@ def P():
 
 @pytest.fixture
 def users_file(tmp_path):
+    svc_exp = (dt.date.today() + dt.timedelta(days=365)).isoformat()
     users = {n: {"roles": r, "token_sha256": token_hash(f"tok-{n}"), **({"channels": CHANNEL_SCOPE[n]}
-                                                                         if n in CHANNEL_SCOPE else {})}
+                                                                         if n in CHANNEL_SCOPE else {}),
+                 **({"expires": svc_exp} if n == "svc" else {})}
              for n, r in USERS.items()}
     p = tmp_path / "users.yaml"
     p.write_text(yaml.safe_dump({"users": users}))

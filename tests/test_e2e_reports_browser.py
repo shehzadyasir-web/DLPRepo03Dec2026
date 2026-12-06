@@ -43,6 +43,7 @@ def server(tmp_path_factory):
     app = create_app(f"sqlite:///{tmp / 'e2e.sqlite3'}", tmp / "users.yaml", tmp / "data", dev_mode=True)
     with app.test_client() as c:
         assert c.post("/api/dev/load-fixtures", headers={"Authorization": "Bearer tok-sam"},
+                      json={"compliance_demo": False},
                       environ_base={"REMOTE_ADDR": "127.0.0.1"}).status_code == 200
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
