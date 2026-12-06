@@ -58,6 +58,27 @@ def test_overview_compliance_rate_requires_permission(client, H):
     assert client.get("/api/overview/compliance-rate", headers=H("paul")).status_code == 403
 
 
+def test_overview_compliance_rate_matches_compliance_tabs(client, H):
+    client.post("/api/dev/load-fixtures", headers=H("sam"))
+    ov = client.get("/api/overview/compliance-rate", headers=H("aud")).json
+    tabs = {
+        "pci": client.get("/api/compliance/pci", headers=H("aud")).json,
+        "rmit": client.get("/api/compliance/rmit", headers=H("aud")).json,
+        "pdpa": client.get("/api/compliance/pdpa", headers=H("aud")).json,
+    }
+    for fw in ("pci", "rmit", "pdpa"):
+        assert ov["frameworks"][fw]["pct"] == tabs[fw]["pass_rate_pct"]
+        assert ov["frameworks"][fw]["pass"] == tabs[fw]["summary"]["PASS"]
+        assert ov["frameworks"][fw]["action"] == tabs[fw]["summary"]["ACTION"]
+        assert ov["frameworks"][fw]["fail"] == tabs[fw]["summary"]["FAIL"]
+    expected_overall = round(
+        sum(tabs[fw]["pass_rate_pct"] for fw in ("pci", "rmit", "pdpa")) / 3,
+        1,
+    )
+    assert ov["overall_pct"] == expected_overall
+    assert ov["frameworks"]["pdpa"]["pct"] == 100.0
+
+
 def test_risk_weights_env_override(monkeypatch, client, H):
     monkeypatch.setenv("DLP_RISK_WEIGHTS", '{"open_severity": 0.5, "data_exposure": 0.2}')
     client.post("/api/dev/load-fixtures", headers=H("sam"))

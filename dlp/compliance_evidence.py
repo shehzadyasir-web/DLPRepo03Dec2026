@@ -1,7 +1,41 @@
-"""Score RMiT / PDPA control rows for console summaries (PCI uses dlp/pci.py)."""
+"""Score RMiT / PDPA control rows and build PCI / RMiT / PDPA reports for tabs and overview."""
 from __future__ import annotations
 
+import datetime as dt
+from typing import Any
+
 from .pci import PASS, FAIL, ACTION, INFO
+
+
+def build_compliance_reports(
+    *,
+    svc: Any,
+    store: Any,
+    settings: Any,
+    pci: Any,
+    notifier: Any | None,
+    channels: list[str] | None,
+    at: dt.datetime | None = None,
+) -> dict[str, dict]:
+    """Single code path for compliance tabs, overview widgets, and CSV exports."""
+    from . import pdpa, rmit
+
+    pci_kw: dict = {}
+    if at is not None:
+        pci_kw["at"] = at
+    return {
+        "pci": pci.report(channels or None, **pci_kw),
+        "rmit": rmit.report(svc, channels, store=store),
+        "pdpa": pdpa.report(svc, store, settings, channels, notifier),
+    }
+
+
+def compliance_framework_rings(reports: dict[str, dict]) -> dict[str, dict]:
+    """Overview ring shape (pct, pass, action, fail, info) from full framework reports."""
+    return {
+        key: {k: v for k, v in pack_framework(reports[key]["summary"]).items() if k != "summary"}
+        for key in ("pci", "rmit", "pdpa")
+    }
 
 
 def summarize(controls: list[dict]) -> dict[str, int]:

@@ -36,6 +36,7 @@ from .idfile import apply_to_accounts, load_identity_files
 from .rbac import Directory, Principal
 from .reports import ReportError, ReportParams, Reports
 from .service import DlpService, Forbidden, LifecycleError
+from .compliance_evidence import build_compliance_reports
 from .overview_insights import OverviewContext, OverviewInsights
 from .store import AUDIT_ORIGIN, STATUSES, Store, load_key, utcnow
 
@@ -131,6 +132,10 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         store.on_audit = notify.audit
     app.config.update(SVC=svc, STORE=store, DIRECTORY=directory, DEV=dev, DB=db, SETTINGS=cfg, AUTHN=authn,
                       ACCOUNTS=accounts, PCI=pci, AGENTS=agents, NOTIFIER=notify, TICKETS=tickets, EDM=edm)
+
+    def compliance_reports_for(channels: list[str] | None):
+        return build_compliance_reports(
+            svc=svc, store=store, settings=cfg, pci=pci, notifier=notify, channels=channels)
     # PCI DSS 10.2.1.6: start of the audit-logging subsystem is itself logged
     store.audit("system", "system.start", None, production=cfg.production, require_mfa=cfg.require_mfa,
                 idle_minutes=cfg.session_idle_minutes, policy_version=(store.active_policy() or {}).get("version"))
@@ -638,7 +643,7 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         if p.can("agent.manage"):
             out["agents"] = agent_summary(agents.list())
         if p.can("compliance.read"):
-            r = pci.report(p.channels or None)
+            r = compliance_reports_for(p.channels)["pci"]
             out["pci"] = {
                 "summary": r["summary"],
                 "pass_rate_pct": r["pass_rate_pct"],
@@ -661,7 +666,8 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         a = request.args
         days = min(90, max(7, int(a.get("days", 90))))
         ins = OverviewInsights(
-            OverviewContext(store=store, accounts=accounts, svc=svc, agents=agents, pci=pci, settings=cfg))
+            OverviewContext(store=store, accounts=accounts, svc=svc, agents=agents, pci=pci, settings=cfg,
+                          notifier=notify))
         return jsonify(ins.risk_payload(g.principal, days))
 
     @app.get("/api/overview/compliance-rate")
@@ -670,7 +676,8 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         a = request.args
         days = min(90, max(7, int(a.get("days", 90))))
         ins = OverviewInsights(
-            OverviewContext(store=store, accounts=accounts, svc=svc, agents=agents, pci=pci, settings=cfg))
+            OverviewContext(store=store, accounts=accounts, svc=svc, agents=agents, pci=pci, settings=cfg,
+                          notifier=notify))
         return jsonify(ins.compliance_payload(g.principal, days))
 
     @app.get("/api/overview/kpis")
@@ -682,7 +689,8 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         except ValueError:
             return jsonify(error="invalid days"), 400
         ins = OverviewInsights(
-            OverviewContext(store=store, accounts=accounts, svc=svc, agents=agents, pci=pci, settings=cfg))
+            OverviewContext(store=store, accounts=accounts, svc=svc, agents=agents, pci=pci, settings=cfg,
+                          notifier=notify))
         return jsonify(ins.kpis_payload(g.principal, days_i))
 
     @app.get("/api/ueba/user/<path:username>")
@@ -1221,24 +1229,24 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     @app.get("/api/compliance/pci")
     @auth("compliance.read")
     def compliance_pci():
-        return jsonify(pci.report(g.principal.channels or None))
+        return jsonify(compliance_reports_for(g.principal.channels)["pci"])
 
     @app.get("/api/compliance/rmit")
     @auth("compliance.read")
     def compliance_rmit():
-        return jsonify(rmit.report(svc, g.principal.channels, store=store))
+        return jsonify(compliance_reports_for(g.principal.channels)["rmit"])
 
     @app.get("/api/compliance/pdpa")
     @auth("compliance.read")
     def compliance_pdpa():
-        return jsonify(pdpa.report(svc, store, cfg, g.principal.channels, notify))
+        return jsonify(compliance_reports_for(g.principal.channels)["pdpa"])
 
     @app.get("/api/compliance/pdpa.csv")
     @auth("compliance.read")
     def compliance_pdpa_csv():
         if not g.principal.can("report.export"):
             return deny(403, "missing permission report.export", "report.export")
-        evidence = pdpa.report(svc, store, cfg, g.principal.channels, notify)
+        evidence = compliance_reports_for(g.principal.channels)["pdpa"]
         store.audit(g.principal.username, "report.export", "pdpa-evidence.csv")
         return Response(pdpa.to_csv(evidence), mimetype="text/csv", headers={
             "Content-Disposition": f'attachment; filename="pdpa-evidence-{evidence["generated_at"][:10]}.csv"'})
@@ -1248,7 +1256,7 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     def compliance_rmit_csv():
         if not g.principal.can("report.export"):
             return deny(403, "missing permission report.export", "report.export")
-        evidence = rmit.report(svc, g.principal.channels, store=store)
+        evidence = compliance_reports_for(g.principal.channels)["rmit"]
         store.audit(g.principal.username, "report.export", "bnm-rmit-evidence.csv")
         return Response(rmit.to_csv(evidence), mimetype="text/csv", headers={
             "Content-Disposition": f'attachment; filename="bnm-rmit-evidence-{evidence["generated_at"][:10]}.csv"'})
@@ -1258,7 +1266,7 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     def compliance_pci_csv():
         if not g.principal.can("report.export"):
             return deny(403, "missing permission report.export", "report.export")
-        rep = pci.report(g.principal.channels or None)
+        rep = compliance_reports_for(g.principal.channels)["pci"]
         store.audit(g.principal.username, "report.export", "pci-evidence.csv")
         return Response(pci.to_csv(rep), mimetype="text/csv", headers={
             "Content-Disposition": f'attachment; filename="pci-dss-4.0.1-evidence-{rep["generated_at"][:10]}.csv"'})

@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from . import pdpa, rmit, ueba
+from . import ueba
 from .db.database import Database
 from .reports import ReportParams, Reports
 
@@ -91,6 +91,7 @@ class OverviewContext:
     agents: Any
     pci: Any
     settings: Any
+    notifier: Any | None = None
 
 
 class OverviewInsights:
@@ -237,15 +238,17 @@ class OverviewInsights:
         }
 
     def _compliance_frameworks(self, allowed, principal) -> dict:
-        at = dt.datetime.now(dt.timezone.utc)
-        out: dict = {}
-        pci_rep = self.ctx.pci.report(allowed, at=at)
-        out["pci"] = _pack_summary(pci_rep["summary"])
-        out["rmit"] = _pack_summary(
-            rmit.report(self.ctx.svc, principal.channels, store=self.ctx.store).get("summary", {}))
-        out["pdpa"] = _pack_summary(
-            pdpa.report(self.ctx.svc, self.ctx.store, self.ctx.settings, principal.channels, None).get("summary", {}))
-        return out
+        from .compliance_evidence import build_compliance_reports, compliance_framework_rings
+
+        reports = build_compliance_reports(
+            svc=self.ctx.svc,
+            store=self.ctx.store,
+            settings=self.ctx.settings,
+            pci=self.ctx.pci,
+            notifier=self.ctx.notifier,
+            channels=principal.channels,
+        )
+        return compliance_framework_rings(reports)
 
     def _upsert_snapshot(self, day: str, risk_score: float, components: dict, compliance: dict) -> None:
         now = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
@@ -430,9 +433,3 @@ class OverviewInsights:
             "mfa_coverage_pct": mfa_cov,
         }
 
-
-def _pack_summary(summ: dict) -> dict:
-    from .compliance_evidence import pack_framework
-
-    packed = pack_framework(summ)
-    return {k: v for k, v in packed.items() if k != "summary"}
