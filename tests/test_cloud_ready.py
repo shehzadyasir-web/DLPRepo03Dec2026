@@ -202,15 +202,15 @@ def test_probes(client, app, monkeypatch):
 
 
 # ---------------------------------------------------------------------------- multi-replica
-def replica(url: str, key: bytes) -> DlpService:
-    s = DlpService(Store(Database(url), key), ROOT / "policies", ROOT / "fixtures")
+def replica(url: str, key: bytes, shared_db: Database | None = None) -> DlpService:
+    s = DlpService(Store(shared_db or Database(url), key), ROOT / "policies", ROOT / "fixtures")
     s.bootstrap_policy(POLICY)
     return s
 
 
 def test_connector_state_and_buffer_shared_between_replicas(db, svc):
     key = svc.store._fernet._fernets[0]._signing_key + svc.store._fernet._fernets[0]._encryption_key
-    other = replica(db.url, base64.urlsafe_b64encode(key))
+    other = replica(db.url, base64.urlsafe_b64encode(key), shared_db=db)
     svc.set_connector_available(Channel.CLOUD, False, principal("sam"), "maintenance")
     from test_cloud_channel import lines
     out = other.ingest(Channel.CLOUD, lines({"C-009"}), principal("svc"))             # replica B sees A's state
@@ -219,8 +219,6 @@ def test_connector_state_and_buffer_shared_between_replicas(db, svc):
     r = svc.set_connector_available(Channel.CLOUD, True, principal("sam"))            # A replays B's buffer
     assert r["replayed"] == {"batches": 1, "incidents": 1}
     assert other.ingest(Channel.CLOUD, lines({"C-010"}), principal("svc"))["status"] == "ok"
-    other.store.db.close()
-
 
 def test_concurrent_replay_processes_each_batch_once(db, svc):
     from test_cloud_channel import ev
@@ -230,7 +228,7 @@ def test_concurrent_replay_processes_each_batch_once(db, svc):
                                      public=True), principal("svc"))
     svc.store.set_connector_state("cloud-apis", "cloud", True, "", "test")
     key = svc.store._fernet._fernets[0]._signing_key + svc.store._fernet._fernets[0]._encryption_key
-    workers = [replica(db.url, base64.urlsafe_b64encode(key)) for _ in range(3)]
+    workers = [replica(db.url, base64.urlsafe_b64encode(key), shared_db=db) for _ in range(3)]
     results, errors = [], []
 
     def run(w):
@@ -246,9 +244,6 @@ def test_concurrent_replay_processes_each_batch_once(db, svc):
     assert svc.store.buffer_depth() == {}
     n = svc.store.db.execute("SELECT COUNT(*) AS n FROM incidents WHERE channel = 'cloud'")[0]["n"]
     assert int(n) == 30
-    for w in workers:
-        w.store.db.close()
-
 
 def test_concurrent_schema_install_and_audit_appends(db):
     if db.dialect != "postgresql":
@@ -259,7 +254,7 @@ def test_concurrent_schema_install_and_audit_appends(db):
 
     def boot():
         try:
-            stores.append(Store(Database(db.url), Fernet.generate_key()))
+            stores.append(Store(db, Fernet.generate_key()))
         except Exception as e:  # noqa: BLE001
             errors.append(e)
     ts = [threading.Thread(target=boot) for _ in range(4)]
@@ -275,9 +270,6 @@ def test_concurrent_schema_install_and_audit_appends(db):
     [t.join() for t in ts]
     ok, bad, checked = stores[0].verify_audit_chain()
     assert ok and checked == 160
-    for s in stores:
-        s.db.close()
-
 
 # ---------------------------------------------------------------------------- key rotation
 def test_evidence_key_rotation(db, svc):

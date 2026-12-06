@@ -10,6 +10,12 @@ export function overviewRangeLabel(days: OverviewRangeDays): string {
   return "Last 30 days";
 }
 
+/** Short suffix for chart/card titles, e.g. "(24h)", "(7d)". */
+export function overviewRangeChartSuffix(days: OverviewRangeDays): string {
+  if (days === 1) return "(24h)";
+  return `(${days}d)`;
+}
+
 type Ctx = {
   days: OverviewRangeDays;
   setDays: (d: OverviewRangeDays) => void;

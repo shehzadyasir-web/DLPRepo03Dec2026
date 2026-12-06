@@ -1,5 +1,6 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { Me, api, setToken } from "../api";
+import { OidcBrowserConfig, ssoCompleteFromSearch, ssoStart } from "../lib/sso";
 
 type LoginResp = {
   status: string;
@@ -9,6 +10,12 @@ type LoginResp = {
 };
 
 type EnrollStart = { secret: string; otpauth_uri: string; qr_svg?: string | null };
+
+type AuthConfig = {
+  static_tokens?: boolean;
+  local_accounts?: boolean;
+  oidc?: OidcBrowserConfig | null;
+};
 
 export default function LoginPage({ onLogin }: { onLogin: (m: Me) => void }) {
   const [user, setUser] = useState("");
@@ -22,11 +29,31 @@ export default function LoginPage({ onLogin }: { onLogin: (m: Me) => void }) {
   const [err, setErr] = useState("");
   const [ack, setAck] = useState(false);
   const [pendingSession, setPendingSession] = useState<string | null>(null);
+  const [authCfg, setAuthCfg] = useState<AuthConfig | null>(null);
 
   async function finishSession(token: string) {
     setToken(token);
     onLogin(await api<Me>("/api/me"));
   }
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const cfg = await api<AuthConfig>("/api/auth/config");
+        if (cancelled) return;
+        setAuthCfg(cfg);
+        const params = new URLSearchParams(location.search);
+        if (cfg.oidc && (params.get("code") || params.get("error"))) {
+          const tok = await ssoCompleteFromSearch(cfg.oidc, params);
+          await finishSession(tok);
+        }
+      } catch (ex) {
+        if (!cancelled) setErr(ex instanceof Error ? ex.message : "Sign-in failed");
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -113,42 +140,96 @@ export default function LoginPage({ onLogin }: { onLogin: (m: Me) => void }) {
     );
   }
 
+  const showPw = authCfg?.local_accounts !== false && step === "pw";
+  const showOidc = Boolean(authCfg?.oidc);
+
   return (
     <div className="login-shell">
       <motionBrand />
       <div className="login-form-wrap">
-        <form className="card login-card" onSubmit={onSubmit} id={step === "pw" ? "pw-form" : step === "newpw" ? "newpw-form" : "mfa-form"}>
-          <h1 className="page-title" style={{ fontSize: 22, marginBottom: 8 }}>Sign in</h1>
-          <p className="muted">Password and authenticator app (TOTP) required every time.</p>
-          {step === "pw" && (
-            <>
-              <label className="muted">Email</label>
-              <input id="lg-user" value={user} onChange={(e) => setUser(e.target.value)} required style={{ width: "100%", marginBottom: 12 }} autoComplete="username" />
-              <label className="muted">Password</label>
-              <input id="lg-pass" type="password" value={pass} onChange={(e) => setPass(e.target.value)} required style={{ width: "100%", marginBottom: 12 }} autoComplete="current-password" />
-            </>
-          )}
-          {step === "newpw" && (
-            <>
-              <p className="muted">Choose a new password (required at first login).</p>
-              <input id="np-1" type="password" value={newPass} onChange={(e) => setNewPass(e.target.value)} placeholder="New password" style={{ width: "100%", marginBottom: 12 }} />
-            </>
-          )}
-          {(step === "mfa" || step === "enroll") && (
-            <>
-              {step === "enroll" && enroll && (
-                <p className="muted" style={{ fontSize: 12, wordBreak: "break-all" }}>{enroll.otpauth_uri}</p>
+        {step === "pw" && authCfg && authCfg.local_accounts === false && showOidc ? (
+          <SsoOnlyCard
+            err={err}
+            onSso={() => authCfg.oidc && ssoStart(authCfg.oidc).catch((e) => setErr(e.message))}
+          />
+        ) : (
+          <>
+            <form
+              className="card login-card"
+              onSubmit={onSubmit}
+              id={step === "pw" ? "pw-form" : step === "newpw" ? "newpw-form" : "mfa-form"}
+            >
+              <h1 className="page-title" style={{ fontSize: 22, marginBottom: 8 }}>Sign in</h1>
+              {authCfg?.local_accounts !== false ? (
+                <p className="muted">Password and authenticator app (TOTP) required every time.</p>
+              ) : (
+                <p className="muted">Sign in with your organisation identity provider.</p>
               )}
-              <label className="muted">6-digit authenticator code</label>
-              <input value={mfa} onChange={(e) => setMfa(e.target.value)} inputMode="numeric" maxLength={8} style={{ width: "100%", marginBottom: 12 }} autoComplete="one-time-code" />
-            </>
-          )}
-          {err && <p id="login-error" style={{ color: "var(--trend-down-fg)" }}>{err}</p>}
-          <button type="submit" style={{ width: "100%", marginTop: 8 }}>Sign in</button>
-          {step === "mfa" && <p className="muted" style={{ marginTop: 12 }}><a href="#">Use a recovery code</a></p>}
-        </form>
+              {showPw && (
+                <>
+                  <label className="muted">Email</label>
+                  <input id="lg-user" value={user} onChange={(e) => setUser(e.target.value)} required style={{ width: "100%", marginBottom: 12 }} autoComplete="username" />
+                  <label className="muted">Password</label>
+                  <input id="lg-pass" type="password" value={pass} onChange={(e) => setPass(e.target.value)} required style={{ width: "100%", marginBottom: 12 }} autoComplete="current-password" />
+                </>
+              )}
+              {step === "newpw" && (
+                <>
+                  <p className="muted">Choose a new password (required at first login).</p>
+                  <input id="np-1" type="password" value={newPass} onChange={(e) => setNewPass(e.target.value)} placeholder="New password" style={{ width: "100%", marginBottom: 12 }} />
+                </>
+              )}
+              {(step === "mfa" || step === "enroll") && (
+                <>
+                  {step === "enroll" && enroll && (
+                    <p className="muted" style={{ fontSize: 12, wordBreak: "break-all" }}>{enroll.otpauth_uri}</p>
+                  )}
+                  <label className="muted">6-digit authenticator code</label>
+                  <input value={mfa} onChange={(e) => setMfa(e.target.value)} inputMode="numeric" maxLength={8} style={{ width: "100%", marginBottom: 12 }} autoComplete="one-time-code" />
+                </>
+              )}
+              {err && <p id="login-error" style={{ color: "var(--trend-down-fg)" }}>{err}</p>}
+              {(step !== "pw" || showPw) && (
+                <button type="submit" style={{ width: "100%", marginTop: 8 }}>Sign in</button>
+              )}
+              {step === "mfa" && <p className="muted" style={{ marginTop: 12 }}><a href="#">Use a recovery code</a></p>}
+            </form>
+            {step === "pw" && showOidc && showPw && <SsoDivider />}
+            {step === "pw" && showOidc && showPw && (
+              <div id="sso-box" className="card login-card" style={{ marginTop: 0, padding: 16 }}>
+                <button
+                  id="sso-login"
+                  type="button"
+                  style={{ width: "100%" }}
+                  onClick={() => authCfg?.oidc && ssoStart(authCfg.oidc).catch((e) => setErr(e.message))}
+                >
+                  Sign in with SSO
+                </button>
+              </div>
+            )}
+          </>
+        )}
       </div>
     </div>
+  );
+}
+
+function SsoOnlyCard({ err, onSso }: { err: string; onSso: () => void }) {
+  return (
+    <div id="sso-box" className="card login-card">
+      <h1 className="page-title" style={{ fontSize: 22, marginBottom: 8 }}>Sign in</h1>
+      <p className="muted">Use your organisation identity provider (OIDC).</p>
+      {err && <p id="login-error" style={{ color: "var(--trend-down-fg)" }}>{err}</p>}
+      <button id="sso-login" type="button" style={{ width: "100%", marginTop: 8 }} onClick={onSso}>
+        Sign in with SSO
+      </button>
+    </div>
+  );
+}
+
+function SsoDivider() {
+  return (
+    <p className="muted" style={{ textAlign: "center", margin: "16px 0 8px", fontSize: 13 }}>or</p>
   );
 }
 

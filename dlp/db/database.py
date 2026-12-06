@@ -14,6 +14,7 @@ behind small methods here.
 """
 from __future__ import annotations
 
+import os
 import re
 import sqlite3
 import threading
@@ -60,7 +61,8 @@ class Database:
                 import psycopg  # noqa: F401
                 from psycopg_pool import ConnectionPool
                 from psycopg.rows import dict_row
-                self._pool = ConnectionPool(url, min_size=1, max_size=10,
+                pool_max = max(1, min(20, int(os.environ.get("DLP_PG_POOL_MAX", "10"))))
+                self._pool = ConnectionPool(url, min_size=1, max_size=pool_max,
                                             kwargs={"row_factory": dict_row, "autocommit": True}, open=True)
                 self.driver = "psycopg"
             except ImportError:

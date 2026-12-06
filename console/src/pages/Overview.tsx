@@ -19,7 +19,7 @@ import {
 } from "recharts";
 import PageHeader from "../components/PageHeader";
 import { Overview, OverviewComplianceRate, OverviewKpis, OverviewRisk, RiskEntity, api } from "../api";
-import { useOverviewRange } from "../lib/overviewRange";
+import { overviewRangeChartSuffix, useOverviewRange } from "../lib/overviewRange";
 import { fmtPassRatePct } from "../lib/pct";
 
 const SEV_ORDER = ["critical", "high", "medium", "low"];
@@ -148,7 +148,10 @@ export default function OverviewPage() {
       <section style={{ display: "grid", gridTemplateColumns: "1.1fr 1.4fr", gap: 16, marginBottom: 16 }}>
         <div className="card">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 8 }}>
-            <h3 className="card-title">Organisation risk score</h3>
+            <div>
+              <h3 className="card-title" style={{ marginBottom: 4 }}>Organisation risk score</h3>
+              <p className="muted" style={{ margin: 0, fontSize: 12 }}>Current posture (open queue &amp; fleet now)</p>
+            </div>
             <div className="segmented">
               {([1, 7, 30] as const).map((d) => (
                 <button key={d} type="button" className={trendRange === d ? "on" : ""} onClick={() => setTrendRange(d)}>
@@ -177,7 +180,7 @@ export default function OverviewPage() {
             </LineChart>
           </ResponsiveContainer>
           <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>
-            UEBA anomaly component:{" "}
+            Risk trend {overviewRangeChartSuffix(trendRange)} · UEBA anomaly component:{" "}
             <span className="tabular">{risk?.components?.ueba_anomaly != null ? risk.components.ueba_anomaly.toFixed(1) : "—"}</span>
             <span className="muted"> / 100</span>
           </p>
@@ -250,9 +253,9 @@ export default function OverviewPage() {
       </section>
 
       <section style={{ display: "grid", gridTemplateColumns: "1fr 1fr minmax(200px,0.9fr)", gap: 16, marginBottom: 16 }}>
-        <ActionsSplit actions={kpis?.actions} />
-        <DataTypeChart byType={kpis?.by_data_type} />
-        <TopPolicies items={kpis?.top_triggered_policies} onPick={(id) => nav(`/policy?rule=${encodeURIComponent(id)}`)} />
+        <ActionsSplit actions={kpis?.actions} rangeSuffix={overviewRangeChartSuffix(trendRange)} />
+        <DataTypeChart byType={kpis?.by_data_type} rangeSuffix={overviewRangeChartSuffix(trendRange)} />
+        <TopPolicies items={kpis?.top_triggered_policies} rangeSuffix={overviewRangeChartSuffix(trendRange)} onPick={(id) => nav(`/policy?rule=${encodeURIComponent(id)}`)} />
       </section>
 
       <section style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}>
@@ -262,7 +265,7 @@ export default function OverviewPage() {
 
       <section style={{ display: "grid", gridTemplateColumns: "minmax(220px,1fr) repeat(3,minmax(140px,1fr))", gap: 16, marginBottom: 16 }}>
         <div className="card" style={{ position: "relative", minHeight: 180 }}>
-          <h3 className="card-title">Open by severity</h3>
+          <h3 className="card-title">Open by severity <span className="muted" style={{ fontWeight: 400, fontSize: 13 }}>(current)</span></h3>
           <ResponsiveContainer width="100%" height={140}>
             <PieChart>
               <Pie
@@ -292,7 +295,7 @@ export default function OverviewPage() {
             <span className="muted">open</span>
           </TableCenter>
         </div>
-        <ChannelKpis byChannel={kpis?.by_channel} />
+        <ChannelKpis byChannel={kpis?.by_channel} rangeSuffix={overviewRangeChartSuffix(trendRange)} />
         <KpiTile label="Healthy agents" value={healthy} suffix={agents?.total != null ? ` / ${agents.total}` : undefined} />
         <KpiTile label="Compliance gaps" value={pciGaps(data)} />
       </section>
@@ -540,11 +543,11 @@ function Sparkline({ data }: { data: { day: string; score: number }[] }) {
   );
 }
 
-function ActionsSplit({ actions }: { actions?: OverviewKpis["actions"] }) {
+function ActionsSplit({ actions, rangeSuffix }: { actions?: OverviewKpis["actions"]; rangeSuffix: string }) {
   const row = [{ block: actions?.block ?? 0, warn: actions?.warn ?? 0, audit: actions?.audit ?? 0 }];
   return (
     <div className="card">
-      <h3 className="card-title">Enforcement mix (30d)</h3>
+      <h3 className="card-title">Enforcement mix {rangeSuffix}</h3>
       <ResponsiveContainer width="100%" height={100}>
         <BarChart data={row} layout="vertical">
           <XAxis type="number" hide />
@@ -564,14 +567,14 @@ function ActionsSplit({ actions }: { actions?: OverviewKpis["actions"] }) {
   );
 }
 
-function DataTypeChart({ byType }: { byType?: Record<string, number> }) {
+function DataTypeChart({ byType, rangeSuffix }: { byType?: Record<string, number>; rangeSuffix: string }) {
   const data = Object.entries(byType || {}).map(([k, v]) => ({
     type: DATA_TYPE_LABELS[k] || k,
     n: v,
   }));
   return (
     <div className="card">
-      <h3 className="card-title">By sensitive data type (30d)</h3>
+      <h3 className="card-title">By sensitive data type {rangeSuffix}</h3>
       <ResponsiveContainer width="100%" height={120}>
         <BarChart data={data}>
           <CartesianGrid stroke={chartGrid()} vertical={false} />
@@ -588,13 +591,15 @@ function DataTypeChart({ byType }: { byType?: Record<string, number> }) {
 function TopPolicies({
   items,
   onPick,
+  rangeSuffix,
 }: {
   items?: OverviewKpis["top_triggered_policies"];
   onPick: (id: string) => void;
+  rangeSuffix: string;
 }) {
   return (
     <div className="card">
-      <h3 className="card-title">Top triggered policies</h3>
+      <h3 className="card-title">Top triggered policies {rangeSuffix}</h3>
       <ul style={{ margin: 0, paddingLeft: 0, listStyle: "none" }}>
         {(items || []).slice(0, 6).map((p) => (
           <li key={p.id || p.name}>
@@ -610,11 +615,11 @@ function TopPolicies({
   );
 }
 
-function ChannelKpis({ byChannel }: { byChannel?: Record<string, number> }) {
+function ChannelKpis({ byChannel, rangeSuffix }: { byChannel?: Record<string, number>; rangeSuffix: string }) {
   const rows = Object.entries(byChannel || {}).sort((a, b) => b[1] - a[1]).slice(0, 4);
   return (
     <div className="card">
-      <div className="muted">Incidents by channel (30d)</div>
+      <div className="muted">Incidents by channel {rangeSuffix}</div>
       {rows.length ? (
         rows.map(([ch, n]) => (
           <div key={ch} style={{ display: "flex", justifyContent: "space-between", marginTop: 8, fontSize: 13 }}>

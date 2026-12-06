@@ -28,6 +28,9 @@ from dlp.service import DlpService  # noqa: E402
 from dlp.store import Store  # noqa: E402
 
 PG_URL = os.environ.get("DLP_TEST_PG_URL", "postgresql://dlp:dlp-dev-pass@127.0.0.1:55432/dlp_test")
+# One shared pool per pytest process — avoids "too many clients" when hundreds of tests each opened a pool.
+os.environ.setdefault("DLP_PG_POOL_MAX", "2")
+_PG_SESSION_DB: Database | None = None
 POLICY = ROOT / "policies" / "default.yaml"
 
 
@@ -51,17 +54,48 @@ USERS = {
 CHANNEL_SCOPE = {"eli": ["email"]}
 
 
+def _pg_session() -> Database:
+    global _PG_SESSION_DB
+    if _PG_SESSION_DB is None:
+        _PG_SESSION_DB = Database(PG_URL)
+    return _PG_SESSION_DB
+
+
+def pytest_sessionstart(session):  # noqa: ARG001
+    """Drop idle backends on the test DB so a prior aborted run cannot exhaust max_connections."""
+    if not _pg_up():
+        return
+    try:
+        import psycopg
+
+        u = PG_URL.replace("postgresql://", "postgres://", 1) if PG_URL.startswith("postgresql://") else PG_URL
+        with psycopg.connect(u, autocommit=True) as c:
+            c.execute(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                "WHERE datname = current_database() AND pid <> pg_backend_pid()",
+            )
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
+    global _PG_SESSION_DB
+    if _PG_SESSION_DB is not None:
+        _PG_SESSION_DB.close()
+        _PG_SESSION_DB = None
+
+
 @pytest.fixture(params=BACKENDS)
 def db(request, tmp_path):
     if request.param == "sqlite":
         d = Database(f"sqlite:///{tmp_path / 'test.sqlite3'}")
-    else:
-        d = Database(PG_URL)
-        d.reset()
+        yield d
+        d.close()
+        return
+    d = _pg_session()
+    d.reset()
     yield d
-    if request.param == "postgres":
-        d.reset()
-    d.close()
+    d.reset()
 
 
 @pytest.fixture
