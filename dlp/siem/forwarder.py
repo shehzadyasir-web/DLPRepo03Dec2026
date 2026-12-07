@@ -18,6 +18,17 @@ from .transports import RateLimiter, deliver_batch
 
 log = logging.getLogger("dlp.siem")
 
+_ACTIVE: list["SiemForwarder"] = []
+_ACTIVE_LOCK = threading.Lock()
+
+
+def shutdown_all() -> None:
+    """Stop every forwarder worker (tests tear down DB while threads may still be running)."""
+    with _ACTIVE_LOCK:
+        active = list(_ACTIVE)
+    for fwd in active:
+        fwd.close()
+
 
 class SiemForwarder:
     """Vendor-neutral forwarder with disk-backed outbox per destination."""
@@ -36,6 +47,8 @@ class SiemForwarder:
         self.stats = {"queued": 0, "sent": 0, "failed": 0}
         self._bootstrap_env_destinations()
         self.reload()
+        with _ACTIVE_LOCK:
+            _ACTIVE.append(self)
 
     @classmethod
     def from_env(cls, db, data_dir=None) -> "SiemForwarder":
@@ -174,6 +187,11 @@ class SiemForwarder:
             t = self._thread
         if t and t.is_alive():
             t.join(timeout)
+        with _ACTIVE_LOCK:
+            try:
+                _ACTIVE.remove(self)
+            except ValueError:
+                pass
 
     def _ensure_worker(self) -> None:
         with self._lock:
@@ -184,9 +202,23 @@ class SiemForwarder:
     def _run(self) -> None:
         while not self._stop.is_set():
             work = False
-            self.reload()
+            try:
+                self.reload()
+            except Exception:  # noqa: BLE001
+                if self._stop.is_set():
+                    break
+                time.sleep(0.3)
+                continue
             for d in self._dests:
-                batch = outbox.claim_batch(self.db, d["id"], limit=int(d["config"].get("batch_size") or 20))
+                if self._stop.is_set():
+                    break
+                try:
+                    batch = outbox.claim_batch(self.db, d["id"], limit=int(d["config"].get("batch_size") or 20))
+                except Exception:  # noqa: BLE001
+                    if self._stop.is_set():
+                        break
+                    time.sleep(0.3)
+                    continue
                 if not batch:
                     continue
                 work = True

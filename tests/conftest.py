@@ -80,6 +80,9 @@ def pytest_sessionstart(session):  # noqa: ARG001
 
 
 def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
+    from dlp.siem.forwarder import shutdown_all
+
+    shutdown_all()
     global _PG_SESSION_DB
     if _PG_SESSION_DB is not None:
         _PG_SESSION_DB.close()
@@ -91,11 +94,17 @@ def db(request, tmp_path):
     if request.param == "sqlite":
         d = Database(f"sqlite:///{tmp_path / 'test.sqlite3'}")
         yield d
+        from dlp.siem.forwarder import shutdown_all
+
+        shutdown_all()
         d.close()
         return
     d = _pg_session()
     d.reset()
     yield d
+    from dlp.siem.forwarder import shutdown_all
+
+    shutdown_all()
     d.reset()
 
 

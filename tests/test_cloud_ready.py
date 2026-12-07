@@ -191,6 +191,9 @@ def test_idp_down_at_startup_static_tokens_still_work(db, tmp_path, monkeypatch)
 
 # ---------------------------------------------------------------------------- probes
 def test_probes(client, app, monkeypatch):
+    from dlp.siem.forwarder import shutdown_all
+
+    shutdown_all()
     assert client.get("/healthz").json == {"status": "ok"}
     assert client.get("/readyz").json == {"status": "ready"}
     db = app.config["DB"]
