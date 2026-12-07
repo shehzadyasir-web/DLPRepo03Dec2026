@@ -253,6 +253,8 @@ class Identifier:
         if not part.text:
             return []
         hits = self.fn(part.text)
+        if D._REGEX_TIMEOUT_HIT in hits:
+            return [D._REGEX_TIMEOUT_HIT]
         if self.allow_values:
             hits = [h for h in hits if D.ExactMatchIndex.normalize(h) not in self.allow_values]
         return hits

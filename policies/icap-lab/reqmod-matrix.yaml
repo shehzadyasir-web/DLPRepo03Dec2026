@@ -1,0 +1,36 @@
+# ICAP REQMOD matrix lab policy (synthetic). Blocks PAN, AWS keys, GitHub tokens on external HTTPS.
+identifiers:
+  pci_card: {detector: pci_card}
+  credit_card: {detector: credit_card}
+  credentials: {detector: credentials}
+  github_token: {detector: github_token}
+  cust_ft_emp: {pattern: "CUST-FT-EMP"}
+
+rules:
+  - id: R-MATRIX-PAN
+    enabled: true
+    action: block
+    channels: [network]
+    when: {identifiers: [pci_card, credit_card], min_matches: 1}
+    scope: {protocols: [https, http], external_only: true}
+  - id: R-MATRIX-CRED
+    enabled: true
+    action: block
+    channels: [network]
+    when: {identifiers: [credentials], min_matches: 1}
+    scope: {external_only: true}
+  - id: R-MATRIX-GH
+    enabled: true
+    action: block
+    channels: [network]
+    when: {identifiers: [github_token], min_matches: 1}
+    scope: {external_only: true}
+  - id: R-MATRIX-CUSTOM
+    enabled: true
+    action: block
+    channels: [network]
+    when: {identifiers: [cust_ft_emp], min_matches: 1}
+    scope: {external_only: true}
+
+channels:
+  network: {mode: enforce, failure_mode: fail_open}

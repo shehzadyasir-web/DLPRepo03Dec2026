@@ -286,6 +286,7 @@ ALTER TABLE agents ADD COLUMN IF NOT EXISTS run_mode TEXT;
 ALTER TABLE agents ADD COLUMN IF NOT EXISTS vdi_golden_image TEXT;
 ALTER TABLE agents ADD COLUMN IF NOT EXISTS vdi_session_id TEXT;
 ALTER TABLE enrollment_tokens ADD COLUMN IF NOT EXISTS vdi_golden_image TEXT;
+ALTER TABLE agents ADD COLUMN IF NOT EXISTS demo_fleet BOOLEAN NOT NULL DEFAULT FALSE;
 -- v11: full-content evidence (opt-in, encrypted, short retention)
 CREATE TABLE IF NOT EXISTS incident_content (
   incident_seq BIGINT PRIMARY KEY,

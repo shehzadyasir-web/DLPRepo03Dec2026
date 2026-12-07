@@ -160,7 +160,7 @@ def detect_us_ssn(text: str) -> list[str]:
 _MYKAD = re.compile(r"\b(\d{2})(\d{2})(\d{2})-(\d{2})-(\d{4})\b")
 _MYKAD_PB = set(range(1, 17)) | set(range(21, 60)) | set(range(60, 69)) | {71, 72} | set(range(74, 80)) | set(range(82, 99))
 _MYKAD_COMPACT_CTX = re.compile(
-    r"(?i)\b(?:mykad|my\s*kad|nric|ic\s*no|identity\s*card|kad\s*pengenalan)\b",
+    r"(?i)\b(?:mykad|my\s*kad|nric|ic\s*no|identity\s*card|kad\s*pengenalan|\bic\b|\bkp\b|no\s*kp)\b",
 )
 
 
@@ -383,9 +383,14 @@ def make_pattern_detector(pattern: str) -> Callable[[str], list[str]]:
     def _detect(text: str) -> list[str]:
         try:
             return timed_findall(pat, text)
-        except PolicyError as e:
-            log.warning("custom regex evaluation failed closed", extra={"pattern": pattern[:80], "error": str(e)})
-            return [_REGEX_TIMEOUT_HIT]
+        except (PolicyError, Exception) as e:  # noqa: BLE001 — never 500 the ingest path
+            if "timed out" in str(e).lower() or isinstance(e, PolicyError):
+                log.warning(
+                    "custom regex evaluation failed closed",
+                    extra={"pattern": pattern[:80], "error": str(e), "regex_timeout": True},
+                )
+                return [_REGEX_TIMEOUT_HIT]
+            raise
 
     return _detect
 

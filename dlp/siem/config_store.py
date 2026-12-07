@@ -168,11 +168,15 @@ def _row_to_api(row: dict) -> dict:
 
 
 def upsert_env_destination(db, dest_id: str, name: str, config: dict) -> None:
-    rows = db.execute("SELECT id FROM siem_destinations WHERE id = ?", (dest_id,))
-    if rows:
-        return
     cfg = validate_config(config)
     now = utcnow()
+    rows = db.execute("SELECT id FROM siem_destinations WHERE id = ?", (dest_id,))
+    if rows:
+        db.execute(
+            "UPDATE siem_destinations SET name = ?, config_json = ?, updated_at = ? WHERE id = ?",
+            (name, json.dumps(cfg), now, dest_id),
+        )
+        return
     en = True if db.dialect == "postgresql" else 1
     db.execute(
         "INSERT INTO siem_destinations (id, name, enabled, preset, config_json, stats_json, created_at, updated_at) "

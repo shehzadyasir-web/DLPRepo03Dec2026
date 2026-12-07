@@ -77,6 +77,56 @@ rules:
 	}
 }
 
+func TestDecideScansContentTextForPAN(t *testing.T) {
+	pol := `
+rules:
+  - id: R-PCI-001
+    action: block
+    channels: [network]
+    when: {identifiers: [pci_card, credit_card], min_matches: 1}
+    scope: {protocols: [https]}
+`
+	ev := EventAttrs{Channel: "network", EventType: "http_upload", Protocol: "https",
+		ContentText: "card 4111111111111111"}
+	Enrich(&ev)
+	act, ids := Decide([]byte(pol), ev)
+	if act != "block" || len(ids) == 0 {
+		t.Fatalf("got %s %#v", act, ids)
+	}
+}
+
+func TestDecideEmptyEmailSkipsUninspectableQuarantine(t *testing.T) {
+	pol := `
+rules:
+  - id: R-EMAIL-010
+    action: quarantine
+    channels: [email]
+    when: {visibility: uninspectable}
+`
+	ev := EventAttrs{Channel: "email", EventType: "message", Visibility: ""}
+	Enrich(&ev)
+	act, ids := Decide([]byte(pol), ev)
+	if act != "allow" || len(ids) != 0 {
+		t.Fatalf("got %s %#v", act, ids)
+	}
+}
+
+func TestDecideEmptyNetworkSkipsBytesRule(t *testing.T) {
+	pol := `
+rules:
+  - id: R-NET-007
+    action: alert
+    channels: [network]
+    when: {event_types: [http_upload], visibility: uninspectable, bytes_out_gt: 1000000}
+`
+	ev := EventAttrs{Channel: "network", EventType: "http_upload", BytesOut: 0}
+	Enrich(&ev)
+	act, ids := Decide([]byte(pol), ev)
+	if act != "allow" || len(ids) != 0 {
+		t.Fatalf("got %s %#v", act, ids)
+	}
+}
+
 func TestEnrichHTTPUpload(t *testing.T) {
 	ev := EventAttrs{Channel: "network", EventType: "http_upload"}
 	Enrich(&ev)

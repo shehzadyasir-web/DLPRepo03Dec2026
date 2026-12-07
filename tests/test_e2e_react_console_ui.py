@@ -94,6 +94,35 @@ def test_recharts_in_production_bundle():
     assert "recharts" in bundles[0].read_text(errors="ignore")
 
 
+def test_health_page_shows_degraded_connector_amber(react_stack, page):
+    base = react_stack
+
+    def _health(route):
+        route.fulfill(
+            json={
+                "connectors": [
+                    {
+                        "connector": "endpoint-agent",
+                        "channel": "endpoint",
+                        "available": True,
+                        "degraded": True,
+                        "detail": "degraded: 9/10 fresh",
+                    }
+                ],
+                "database": {"dialect": "sqlite"},
+                "policy_service": {"available": True},
+            },
+        )
+
+    page.route("**/api/health", _health)
+    _auth(page, base)
+    page.goto(base + "/health")
+    page.wait_for_timeout(600)
+    pill = page.locator("table.grid tbody tr", has_text="endpoint-agent").locator(".pill.status-degraded")
+    expect(pill).to_be_visible(timeout=10_000)
+    expect(pill).to_contain_text("degraded")
+
+
 def test_overview_renders_with_static_token(react_stack, page):
     base = react_stack
     _auth(page, base)

@@ -230,6 +230,12 @@ textarea {
   background: var(--status-active-bg);
   border: 1px solid var(--status-active-fg);
 }
+
+.pill.status-degraded {
+  color: #b45309;
+  background: #fef3c7;
+  border: 1px solid #d97706;
+}
 .trend-up {
   background: var(--trend-up-bg);
   color: var(--trend-up-fg);

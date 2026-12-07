@@ -361,8 +361,10 @@ class AgentService(FleetMixin, ReleaseMixin):
             raise AgentError("agent_id (8-64 chars, alphanumeric/-) and host are required")
         now = utcnow()
         prot = b.get("protection") if isinstance(b.get("protection"), dict) else {}
+        demo_fleet_in = prot.get("demo_fleet")
+        demo_fleet = None if demo_fleet_in is None else bool(demo_fleet_in)
         tamper = [t for t in (b.get("tamper") or []) if isinstance(t, dict)][:50]
-        row = self.db.execute("SELECT agent_id, status FROM agents WHERE agent_id = ?", (aid,))
+        row = self.db.execute("SELECT agent_id, status, demo_fleet FROM agents WHERE agent_id = ?", (aid,))
         if row and row[0]["status"] == "retired":
             raise AgentError("agent is retired; reinstall to register again")
         fields = (host, str(b.get("os", ""))[:64], str(b.get("arch", ""))[:16], str(b.get("version", ""))[:32],
@@ -370,8 +372,19 @@ class AgentService(FleetMixin, ReleaseMixin):
         if device and host.upper() != device["host"].upper():
             raise AgentError("host does not match the enrolled host")
         if row:
-            self.db.execute("UPDATE agents SET host=?, os=?, arch=?, version=?, last_user=?, last_seen=?, "
-                            "protection=?, queue_depth=? WHERE agent_id=?", fields + (aid,))
+            if demo_fleet is not None:
+                df = demo_fleet if self.db.dialect == "postgresql" else int(demo_fleet)
+                self.db.execute(
+                    "UPDATE agents SET host=?, os=?, arch=?, version=?, last_user=?, last_seen=?, "
+                    "protection=?, queue_depth=?, demo_fleet=? WHERE agent_id=?",
+                    fields + (df, aid),
+                )
+            else:
+                self.db.execute(
+                    "UPDATE agents SET host=?, os=?, arch=?, version=?, last_user=?, last_seen=?, "
+                    "protection=?, queue_depth=? WHERE agent_id=?",
+                    fields + (aid,),
+                )
             ps = b.get("policy") if isinstance(b.get("policy"), dict) else None
             if ps:
                 self.db.execute("UPDATE agents SET policy_serial=?, policy_version=?, policy_fetched_at=? "
@@ -380,9 +393,12 @@ class AgentService(FleetMixin, ReleaseMixin):
             if isinstance(b.get("channels"), dict):
                 self.db.execute("UPDATE agents SET channels=? WHERE agent_id=?", (json.dumps(b["channels"])[:2000], aid))
         else:
-            self.db.execute("INSERT INTO agents(host, os, arch, version, last_user, last_seen, protection, "
-                            "queue_depth, agent_id, first_seen) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                            fields + (aid, now))
+            df = bool(prot.get("demo_fleet")) if self.db.dialect == "postgresql" else (1 if prot.get("demo_fleet") else 0)
+            self.db.execute(
+                "INSERT INTO agents(host, os, arch, version, last_user, last_seen, protection, "
+                "queue_depth, agent_id, first_seen, demo_fleet) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                fields + (aid, now, df),
+            )
             self.store.audit(actor, "agent.register", aid, host=host, version=b.get("version"), arch=b.get("arch"))
         mode = str(b.get("run_mode") or "").strip()
         if mode in ("console", "installed-service"):

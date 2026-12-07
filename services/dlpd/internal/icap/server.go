@@ -338,23 +338,21 @@ func (s *Server) one(br *bufio.Reader, conn net.Conn) bool {
 	httpMethod, httpURL, _, reqHdrs := parseHTTPReq(reqHdr)
 	inspectBody := bodyForInspect(body, reqHdrs)
 	findings := detect.Scan(inspectBody)
-
-	var action string
-	if len(findings) > 0 {
-		ev := enforce.EventAttrs{
-			Channel:   "network",
-			EventType: "http_upload",
-			Attributes: map[string]string{
-				"url":    firstNonEmpty(h["x-http-url"], httpURL),
-				"method": firstNonEmpty(h["x-http-method"], httpMethod),
-			},
-		}
-		enforce.Enrich(&ev)
-		action, _ = s.Decide(ev)
+	ev := enforce.EventAttrs{
+		Channel:     "network",
+		EventType:   "http_upload",
+		ContentText: string(inspectBody),
+		Findings:    findings,
+		Attributes: map[string]string{
+			"url":    firstNonEmpty(h["x-http-url"], httpURL),
+			"method": firstNonEmpty(h["x-http-method"], httpMethod),
+		},
 	}
+	enforce.Enrich(&ev)
+	action, _ := s.Decide(ev)
 
 	enforceOn := os.Getenv("DLP_ICAP_ENFORCE") == "1"
-	if enforceOn && enforceBlock(action) && len(findings) > 0 {
+	if enforceOn && enforceBlock(action) {
 		page := blockPage("")
 		blockHdr := []byte("HTTP/1.1 403 Forbidden\r\nContent-Type: text/html; charset=utf-8\r\n" +
 			"Cache-Control: no-store\r\nContent-Length: " + strconv.Itoa(len(page)) + "\r\n\r\n")

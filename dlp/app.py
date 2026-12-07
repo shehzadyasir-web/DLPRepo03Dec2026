@@ -958,7 +958,10 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
             recs = []
             for line in raw.splitlines():
                 if line.strip():
-                    r = json.loads(line)
+                    try:
+                        r = json.loads(line)
+                    except json.JSONDecodeError as ex:
+                        return jsonify(error=f"invalid ndjson line: {ex}"), 400
                     r["host"], r["device_group"], r["agent_id"] = dev["host"], dev["device_group"], dev["agent_id"]
                     recs.append(json.dumps(r))
             raw = "\n".join(recs)

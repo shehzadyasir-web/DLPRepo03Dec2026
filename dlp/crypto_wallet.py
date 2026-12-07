@@ -76,13 +76,9 @@ def _bech32_decode(addr: str) -> bool:
 
 
 def _eth_checksum_ok(addr: str) -> bool:
-    """Accept valid 20-byte hex; EIP-55 mixed-case verified in Go for parity corpus."""
-    hex_addr = addr[2:]
-    if len(hex_addr) != 40 or not re.fullmatch(r"[0-9a-fA-F]+", hex_addr):
-        return False
-    if hex_addr != hex_addr.lower() and hex_addr != hex_addr.upper():
-        return False
-    return True
+    from .eth_checksum import eth_checksum_valid
+
+    return eth_checksum_valid(addr)
 
 
 def detect_btc_wallet(text: str) -> list[str]:

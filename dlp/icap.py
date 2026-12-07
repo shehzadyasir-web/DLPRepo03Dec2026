@@ -295,7 +295,11 @@ class IcapServer(socketserver.ThreadingTCPServer):
             self.stats["uninspected"] += int(truncated)
         if not body and not truncated:
             return None                                      # nothing leaves in a body-less request
-        res = self.svc.ingest(Channel.NETWORK, json.dumps(rec), self.principal)
+        try:
+            res = self.svc.ingest(Channel.NETWORK, json.dumps(rec), self.principal)
+        except Exception:  # noqa: BLE001
+            log.exception("icap ingest failed")
+            return None
         d = (res.get("decisions") or [{}])[0]
         if d.get("incident"):
             with self.lock:
