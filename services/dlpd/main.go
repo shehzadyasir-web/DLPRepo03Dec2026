@@ -35,7 +35,7 @@ func main() {
 		mux.HandleFunc("GET /v1/ready", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 		srv.Register(mux)
 		if !*apiOnly {
-			mux.HandleFunc("/v1/extract", extractHandler)
+			mux.HandleFunc("POST /v1/extract", extractHandler)
 		}
 		if console.Register(mux, "", findLegacyWeb()) {
 			log.Printf("console static UI enabled")
@@ -67,8 +67,8 @@ func main() {
 }
 
 type extractRequest struct {
-	Filename     string `json:"filename"`
-	DataBase64   string `json:"data_base64"`
+	Filename   string `json:"filename"`
+	DataBase64 string `json:"data_base64"`
 }
 
 type extractResponse struct {
