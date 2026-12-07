@@ -52,8 +52,8 @@ export default function HealthPage({ me }: { me: Me }) {
         <KpiTile label="Policy compiler" value={policyOk ? "up" : "down"} hint={hl?.policy_service?.last_error || "serving bundles"} />
         <KpiTile
           label="Agent ingest"
-          value={(hl?.coverage as { policy_stale_agents?: number })?.policy_stale_agents ?? 0}
-          hint={`${(hl?.coverage as { policy_stale_agents?: number })?.policy_stale_agents ?? 0} stale agents`}
+          value={(hl?.coverage as { heartbeat_stale_agents?: number })?.heartbeat_stale_agents ?? 0}
+          hint={`${(hl?.coverage as { heartbeat_stale_agents?: number })?.heartbeat_stale_agents ?? 0} stale agents (heartbeat)`}
         />
         <KpiTile
           label="SIEM forward"

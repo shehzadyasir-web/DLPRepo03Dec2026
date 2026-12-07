@@ -178,7 +178,7 @@ export default function PolicyPage({ me }: { me: Me }) {
                     style={{ marginLeft: 4, minWidth: 160 }}
                   />
                 </label>
-                <button type="button" className="secondary" onClick={expandAll}>Expand groups</button>
+                <button type="button" className="secondary" onClick={expandAll}>Expand all</button>
                 <button type="button" className="secondary" onClick={collapseAll}>Collapse all</button>
                 {can(me, "policy.draft") && (
                   <AttachExisting catalog={catalog} refs={active.custom_rule_refs || []} attachId={attachId} setAttachId={setAttachId}

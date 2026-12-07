@@ -153,23 +153,26 @@ def seed_demo_agent_silence_playbook(store, agents_svc) -> dict:
     from . import agent_silence
 
     agents_svc.check_stale()
-    rec = agent_silence.for_agent(store.db, "win-stale-010")
-    if not rec:
-        agent_silence.open_for_agent(store.db, "win-stale-010", "WS-STALE-10")
-        rec = agent_silence.for_agent(store.db, "win-stale-010")
-    if not rec:
-        return {"skipped": True}
-    notes = {
-        "acknowledge": "Demo: silence on WS-STALE-10 acknowledged; contractor travel window.",
-        "investigate": "Demo: verified powered off; no tamper signals fleet-wide.",
-        "resolve": "Demo: reinstall scheduled; continue monitoring until heartbeat resumes.",
-    }
-    for step, note in notes.items():
-        done = any(s.get("step") == step and s.get("done") for s in rec.get("steps") or [])
-        if not done:
-            rec = agent_silence.complete_step(store.db, rec["id"], step, "system", note)
-    store.audit("system", "agent.silence.response", "win-stale-010", response_id=rec["id"])
-    return {"response_id": rec["id"], "resolved_at": rec.get("resolved_at")}
+    row = store.db.execute("SELECT last_seen FROM agents WHERE agent_id = ?", ("win-stale-010",))
+    silent_since = row[0]["last_seen"] if row else utcnow()
+    ep = agent_silence.episode_open(store.db, "win-stale-010")
+    if not ep:
+        ep = agent_silence.open_episode(
+            store.db, "win-stale-010", "WS-STALE-10", silent_since=str(silent_since),
+        )
+    review = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=90)).isoformat(timespec="seconds")
+    ep = agent_silence.document_episode(
+        store.db,
+        ep["id"],
+        "accept_risk",
+        "system",
+        "Demo: WS-STALE-10 contractor travel; silence accepted with reinstall scheduled and monitoring.",
+        owner="demo-security",
+        review_until=review,
+        store=store,
+    )
+    agents_svc.check_stale()
+    return {"episode_id": ep["id"], "disposition": ep.get("disposition"), "review_until": review}
 
 
 def seed_demo_media_sanitization(store) -> int:
@@ -237,20 +240,30 @@ def seed_demo_siem_forwarding(db, data_dir, siem_fwd) -> dict:
 
 
 def seed_demo_frank_ueba_warmup(store) -> int:
-    """Give frank@acme.example incidents on multiple days so UEBA is not cold-start."""
-    rows = store.db.execute(
-        "SELECT seq FROM incidents WHERE (user_id = ? OR destination LIKE ?) "
-        "ORDER BY seq LIMIT 24",
-        ("frank@acme.example", "%frank%"),
-    )
-    n = 0
+    """Give frank@acme.example incidents on 14 distinct days so UEBA clears cold-start."""
+    frank = "frank@acme.example"
     base = dt.datetime.now(dt.timezone.utc)
-    for i, r in enumerate(rows or []):
-        day_off = i % 6
-        ts = (base - dt.timedelta(days=day_off, hours=(i % 5))).isoformat(timespec="seconds")
+    n = 0
+    enc = store._fernet.encrypt(b"{}").decode()
+    summary = json.dumps({"host": "WS-FRANK-01", "channel": "endpoint"})
+    # Distinct calendar days within the UEBA 30-day window; completed PC outcomes avoid overview gateway drift.
+    for day in range(1, 15):
+        ts = (base - dt.timedelta(days=day, hours=10 + (day % 3))).isoformat(timespec="seconds")
+        dedup = f"demo-frank-ueba-day-{day}"
         store.db.execute(
-            "UPDATE incidents SET user_id = ?, created_at = ?, event_ts = ? WHERE seq = ?",
-            ("frank@acme.example", ts, ts, r["seq"]),
+            "INSERT INTO incidents(dedup_key,created_at,event_ts,channel,source,event_type,severity,user_id,"
+            "destination,desired_action,effective_action,mode,simulated,visibility,rules,summary,notes,"
+            "evidence_enc,policy_version,retention_until,updated_at,compliance,checklist,has_pan,has_sad,"
+            "pan_shredded_at,outcome,outcome_detail,offline,agent_policy_version) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+            "ON CONFLICT (dedup_key) DO UPDATE SET user_id=excluded.user_id, created_at=excluded.created_at, "
+            "event_ts=excluded.event_ts, outcome=excluded.outcome",
+            (
+                dedup, ts, ts, "endpoint", "demo-fixtures", "file_copy", "low", frank,
+                f"E:/documents/day-{day}.txt", "allow", "allow", "monitor", True, "content",
+                "[]", summary, "[]", enc, 1, ts, ts, "[]", "[]", False, False, None,
+                "completed", None, False, None,
+            ),
         )
         n += 1
     return n
