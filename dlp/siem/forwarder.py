@@ -63,7 +63,7 @@ class SiemForwarder:
             self._limiters[d["id"]] = RateLimiter(lim)
 
     def _rebind_env_destinations(self) -> None:
-        url = self.env.get("DLP_AUDIT_FORWARD_URL")
+        url = os.environ.get("DLP_AUDIT_FORWARD_URL") or self.env.get("DLP_AUDIT_FORWARD_URL")
         if url:
             config_store.upsert_env_destination(
                 self.db,
