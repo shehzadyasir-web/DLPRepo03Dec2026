@@ -55,6 +55,7 @@ export default function PolicyPage({ me }: { me: Me }) {
   const [msg, setMsg] = useState("");
   const [expandedCats, setExpandedCats] = useState<Set<string>>(() => new Set());
   const [expandedRules, setExpandedRules] = useState<Set<string>>(() => new Set());
+  const [ruleFilter, setRuleFilter] = useState("");
 
   async function reload() {
     setErr("");
@@ -111,7 +112,6 @@ export default function PolicyPage({ me }: { me: Me }) {
   function expandAll() {
     if (!active) return;
     setExpandedCats(new Set(SEVERITY_ORDER));
-    setExpandedRules(new Set(active.rules.map((r) => r.id)));
   }
 
   function collapseAll() {
@@ -169,7 +169,16 @@ export default function PolicyPage({ me }: { me: Me }) {
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>
               <h3 style={{ margin: 0 }}>Rules ({active.rules.length})</h3>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                <button type="button" className="secondary" onClick={expandAll}>Expand all</button>
+                <label className="muted" style={{ fontSize: 13 }}>
+                  Filter{" "}
+                  <input
+                    value={ruleFilter}
+                    onChange={(e) => setRuleFilter(e.target.value)}
+                    placeholder="id or name…"
+                    style={{ marginLeft: 4, minWidth: 160 }}
+                  />
+                </label>
+                <button type="button" className="secondary" onClick={expandAll}>Expand groups</button>
                 <button type="button" className="secondary" onClick={collapseAll}>Collapse all</button>
                 {can(me, "policy.draft") && (
                   <AttachExisting catalog={catalog} refs={active.custom_rule_refs || []} attachId={attachId} setAttachId={setAttachId}
@@ -179,9 +188,12 @@ export default function PolicyPage({ me }: { me: Me }) {
             </div>
             <p className="muted" style={{ fontSize: 13, marginTop: 8 }}>Grouped by severity — expand a category or an individual rule. Custom rules show a spec summary when collapsed.</p>
             {SEVERITY_ORDER.map((sev) => {
-              const rules = rulesBySeverity.get(sev) || [];
+              const q = ruleFilter.trim().toLowerCase();
+              const rules = (rulesBySeverity.get(sev) || []).filter(
+                (r) => !q || r.id.toLowerCase().includes(q) || r.name.toLowerCase().includes(q),
+              );
               if (!rules.length) return null;
-              const catOpen = expandedCats.has(sev);
+              const catOpen = expandedCats.has(sev) || Boolean(q);
               return (
                 <div key={sev} style={{ marginTop: 12, borderTop: "1px solid var(--border)", paddingTop: 12 }}>
                   <button
@@ -197,7 +209,7 @@ export default function PolicyPage({ me }: { me: Me }) {
                     <span className="muted">{catOpen ? "▾" : "▸"}</span>
                   </button>
                   {catOpen && (
-                    <div style={{ marginTop: 8 }}>
+                    <div style={{ marginTop: 8, maxHeight: 420, overflowY: "auto", paddingRight: 4 }}>
                       {rules.map((r) => {
                         const isCustom = r.custom || r.id.startsWith("CUST-");
                         const open = expandedRules.has(r.id);

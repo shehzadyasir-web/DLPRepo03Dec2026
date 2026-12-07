@@ -149,6 +149,75 @@ def seed_compliance_fixup(store, accounts=None) -> dict:
     return out
 
 
+def seed_demo_agent_silence_playbook(store, agents_svc) -> dict:
+    from . import agent_silence
+
+    agents_svc.check_stale()
+    rec = agent_silence.for_agent(store.db, "win-stale-010")
+    if not rec:
+        agent_silence.open_for_agent(store.db, "win-stale-010", "WS-STALE-10")
+        rec = agent_silence.for_agent(store.db, "win-stale-010")
+    if not rec:
+        return {"skipped": True}
+    notes = {
+        "acknowledge": "Demo: silence on WS-STALE-10 acknowledged; contractor travel window.",
+        "investigate": "Demo: verified powered off; no tamper signals fleet-wide.",
+        "resolve": "Demo: reinstall scheduled; continue monitoring until heartbeat resumes.",
+    }
+    for step, note in notes.items():
+        done = any(s.get("step") == step and s.get("done") for s in rec.get("steps") or [])
+        if not done:
+            rec = agent_silence.complete_step(store.db, rec["id"], step, "system", note)
+    store.audit("system", "agent.silence.response", "win-stale-010", response_id=rec["id"])
+    return {"response_id": rec["id"], "resolved_at": rec.get("resolved_at")}
+
+
+def seed_demo_media_sanitization(store) -> int:
+    from .media_sanitization import create_record, list_records
+
+    if list_records(store.db, limit=1):
+        return 0
+    now = utcnow()
+    demos = [
+        ("LAPTOP-WS-HR-04", "purge", "IT asset disposal vendor cert on file."),
+        ("USB-KEY-OPS-07", "destroy", "Physical destruction witnessed by security."),
+    ]
+    for tag, method, note in demos:
+        create_record(
+            store.db,
+            asset_tag=tag,
+            method=method,
+            sanitized_at=now,
+            operator="demo-it-ops",
+            verifier="demo-security",
+            actor="system",
+            demo=True,
+            notes=f"[DEMO] {note}",
+        )
+    store.audit("system", "media.sanitization.seed", None, rows=len(demos))
+    return len(demos)
+
+
+def seed_demo_frank_ueba_warmup(store) -> int:
+    """Give frank@acme.example incidents on multiple days so UEBA is not cold-start."""
+    rows = store.db.execute(
+        "SELECT seq FROM incidents WHERE (user_id = ? OR destination LIKE ?) "
+        "ORDER BY seq LIMIT 24",
+        ("frank@acme.example", "%frank%"),
+    )
+    n = 0
+    base = dt.datetime.now(dt.timezone.utc)
+    for i, r in enumerate(rows or []):
+        day_off = i % 6
+        ts = (base - dt.timedelta(days=day_off, hours=(i % 5))).isoformat(timespec="seconds")
+        store.db.execute(
+            "UPDATE incidents SET user_id = ?, created_at = ?, event_ts = ? WHERE seq = ?",
+            ("frank@acme.example", ts, ts, r["seq"]),
+        )
+        n += 1
+    return n
+
+
 def seed_demo_edm(edm, actor: str = "dev-fixtures") -> dict:
     exact = edm.create_exact(
         "demo-customer-ids",

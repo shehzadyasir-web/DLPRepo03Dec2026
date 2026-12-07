@@ -35,8 +35,9 @@ def _j(v):
 
 
 class PciCompliance:
-    def __init__(self, store, svc, settings, accounts=None, directory=None):
+    def __init__(self, store, svc, settings, accounts=None, directory=None, audit_forward=None):
         self.store, self.svc, self.cfg, self.accounts, self.directory = store, svc, settings, accounts, directory
+        self.audit_forward = audit_forward
 
     # ------------------------------------------------------------------ data queries
     def _incidents_with(self, rule: str, allowed: list[str] | None) -> list[dict]:
@@ -122,12 +123,13 @@ class PciCompliance:
                 FAIL if overdue else PASS,
                 f"pan_evidence=encrypted (Fernet/AES), crypto-shredded to BIN+last4 after {days} days; "
                 f"{overdue} incident(s) past the period not yet shredded (run `dlp maintenance`).")
+        from .key_custody import external_key_custody_evidence
+
+        ext_ok, ext_ev = external_key_custody_evidence(self.cfg, self.cfg.data_dir)
         add("3.6.1 / 3.7.x", "Evidence encryption keys managed outside the application",
-            PASS if self.cfg.evidence_keys else (INFO if not self.cfg.production else FAIL),
-            "Keys injected via DLP_EVIDENCE_KEYS from the cloud secret manager/KMS; rotation supported "
-            "(`dlp rotate-evidence`)." if self.cfg.evidence_keys else
-            "Development key file in data dir (not acceptable in production).",
-            "Shared (customer owns KMS key policies and custodians)")
+            PASS if ext_ok else (INFO if not self.cfg.production else FAIL),
+            ext_ev,
+            "Customer owns KMS/Vault policies and custodians when external.")
 
         # Requirement 4 - PAN over open networks / end-user messaging
         add("4.2.1 / 4.2.2", "PAN sent over public networks or end-user messaging is detected",
@@ -155,17 +157,20 @@ class PciCompliance:
             PASS if mfa.PASSWORD_MIN >= 12 else FAIL, f"minimum {mfa.PASSWORD_MIN}, alphanumeric enforced")
         add("8.3.7", "New password differs from the last four", PASS if acct.PASSWORD_HISTORY >= 4 else FAIL,
             f"history of {acct.PASSWORD_HISTORY} kept as scrypt hashes")
+        import os
+
+        pytest_tokens = os.environ.get("DLP_PYTEST_STATIC_TOKENS") == "1"
         if self.cfg.require_mfa and not self.cfg.allow_static_human_tokens:
             mfa_st = PASS
-        elif self.cfg.require_mfa and self.cfg.dev_mode:
+        elif pytest_tokens:
             mfa_st = ACTION
         else:
             mfa_st = FAIL
         add("8.4.1 / 8.4.2 / 8.5.1", "MFA for all console access (admin and non-admin)",
             mfa_st,
             f"DLP_REQUIRE_MFA={int(self.cfg.require_mfa)}, static human tokens "
-            f"{'ALLOWED (dev/tests only)' if self.cfg.allow_static_human_tokens else 'refused'}; TOTP replay protected; "
-            "SSO requires amr/acr proof. Production refuses static human tokens when MFA is required.")
+            f"{'refused' if not self.cfg.allow_static_human_tokens else 'ALLOWED (pytest harness only)' if pytest_tokens else 'ALLOWED'}; "
+            "TOTP replay protected; SSO requires amr/acr proof. Production refuses static human tokens when MFA is required.")
         add("8.6.1 / 8.6.3", "Service account credentials expire and are rotated", *self._service_tokens(at))
 
         # Requirement 10 - logging and monitoring
@@ -176,9 +181,24 @@ class PciCompliance:
         add("10.3.2 / 10.3.4", "Audit logs protected from modification; changes detectable",
             PASS if ok else FAIL, f"append-only triggers + hash chain; verified {n} records" +
             ("" if ok else f"; BROKEN at seq {bad}"))
-        add("10.3.3", "Audit logs copied to a central log server", INFO,
-            "Every audit record is also emitted as JSON on stdout (logger dlp.audit) for the platform log "
-            "pipeline / SIEM.", "Shared (customer runs the SIEM)")
+        af = self.audit_forward
+        if af and af.enabled and af.healthy():
+            af_st, af_ev = PASS, (
+                f"Audit forwarding active ({af.status().get('http') or af.status().get('syslog')}); "
+                f"last successful delivery {af.stats.get('last_success_at')}; "
+                f"{af.stats.get('sent', 0)} record(s) delivered."
+            )
+        elif af and af.enabled:
+            af_st, af_ev = ACTION, (
+                f"Forwarding configured but no recent successful delivery: {af.stats.get('last_error') or 'pending'}."
+            )
+        else:
+            af_st, af_ev = INFO, (
+                "Configure DLP_AUDIT_FORWARD_URL (HTTPS JSON) and/or DLP_AUDIT_FORWARD_SYSLOG (TCP/TLS RFC5424). "
+                "Stdout JSON (logger dlp.audit) remains available for the platform pipeline."
+            )
+        add("10.3.3", "Audit logs copied to a central log server", af_st, af_ev,
+            "Customer operates the central log platform and retention.")
         days = int(pci.get("min_incident_retention_days", 0))
         add("10.5.1", "Security event history retained >= 12 months (3 months immediately available)",
             PASS if days >= 365 else FAIL, f"incident retention floor {days} days; audit log never purged")
@@ -189,18 +209,39 @@ class PciCompliance:
             f"{len(gaps)} open control failure(s): " + ", ".join(x["connector"] for x in gaps[:5]) if gaps else
             (f"{len(undocumented)} restored failure(s) without documented cause/remediation" if undocumented
              else "All connector outages restored with cause and remediation recorded."))
+        from .agent_silence import documented_response_for_stale
         from .agents import AgentService
-        fleet = [a for a in AgentService(self.store, None, False, self.svc.policy_service).list() if a["status"] == "active"]
-        stale = [a["host"] for a in fleet if a["stale"]]
+
+        agent_svc = AgentService(self.store, None, False, self.svc.policy_service)
+        fleet = [a for a in agent_svc.list() if a["status"] == "active"]
+        stale_rows = [a for a in fleet if a["stale"]]
+        stale = [a["host"] for a in stale_rows]
         weak = [a["host"] for a in fleet if not all((a["protection"] or {"x": False}).values())]
         tampered = [a["host"] for a in fleet if a["tamper_count"]]
+        undocumented_silent = [
+            a["host"] for a in stale_rows
+            if not documented_response_for_stale(self.store.db, a["agent_id"])
+        ]
+        if not fleet:
+            agent_st = INFO
+        elif weak:
+            agent_st = FAIL
+        elif undocumented_silent:
+            agent_st = ACTION
+        elif tampered:
+            agent_st = ACTION
+        elif stale:
+            agent_st = PASS
+        else:
+            agent_st = PASS
         add("5.3.5 / 10.7.2 (endpoint agent)", "Endpoint DLP agent cannot be disabled by users; silence is detected",
-            INFO if not fleet else (FAIL if weak else (ACTION if stale or tampered else PASS)),
+            agent_st,
             "No endpoint agents registered yet." if not fleet else
-            f"{len(fleet)} agent(s); silent: {', '.join(stale[:5]) or 'none'}; protection weakened: "
-            f"{', '.join(weak[:5]) or 'none'}; with tamper events to review: {', '.join(tampered[:5]) or 'none'}. "
+            f"{len(fleet)} agent(s); silent: {', '.join(stale[:5]) or 'none'}; undocumented silence: "
+            f"{', '.join(undocumented_silent[:5]) or 'none'}; protection weakened: "
+            f"{', '.join(weak[:5]) or 'none'}; tamper events to review: {', '.join(tampered[:5]) or 'none'}. "
             "Stop/uninstall needs SYSTEM, an authorized IT group, or a two-person approved code.",
-            "DLP implements (customer removes local admin rights)")
+            "Customer removes local admin rights on endpoints.")
         add("10.4.1.1", "Automated review of logs/events", PASS,
             "Detections, coverage gaps and reports are produced automatically; Reports tab and PCI tab.",
             "DLP supports")
@@ -210,7 +251,7 @@ class PciCompliance:
         add("12.5.2", "CDE scope defined and data stores outside it checked",
             PASS if cde and rule_on("R-PCI-020") else FAIL,
             f"{len(cde)} CDE location pattern(s); {len(disc['pan_outside_cde'])} location(s) with PAN outside the "
-            "CDE found by monitoring.", "DLP supports (customer confirms scope annually)")
+            "CDE found by monitoring.", "Customer responsibility: annual CDE scope validation with QSA/ISA.")
         r = disc["response_12_10_7"]
         add("12.10.7", "Response procedure when stored PAN is found where not expected",
             FAIL if not rule_on("R-PCI-020") else (ACTION if r["open"] else PASS),

@@ -9,6 +9,8 @@ import os
 from dlp.app import create_app
 
 if __name__ == "__main__":
+    os.environ.setdefault("DLP_DEV_MODE", "1")
+    os.environ.setdefault("DLP_ALLOW_STATIC_HUMAN_TOKENS", "0")
     app = create_app()
     host = os.environ.get("DLP_HOST", "127.0.0.1")
     port = int(os.environ.get("DLP_PORT", "8080"))

@@ -72,14 +72,22 @@ def report(svc, allowed, store=None):
     raw_controls = [dict(zip(CONTROL_FIELDS, row)) for row in controls]
     scored = []
     for c in raw_controls:
-        st, title = _status(c, channels=channels, mykad_rules=mykad_rules, policy_ok=policy_ok, audit_ok=audit_ok)
+        ref = c["reference"]
+        if ref == "Appendix 5 B.3" and store:
+            from .media_sanitization import register_compliance_status
+
+            st, ev, _n = register_compliance_status(store.db)
+            row = {**c, "application_evidence": ev}
+        else:
+            st, _title = _status(c, channels=channels, mykad_rules=mykad_rules, policy_ok=policy_ok, audit_ok=audit_ok)
+            row = c
         scored.append({
-            **c,
+            **row,
             "status": st,
-            "title": title,
-            "topic": c["topic"],
-            "evidence": c["application_evidence"],
-            "application_evidence": c["application_evidence"],
+            "title": row["topic"],
+            "topic": row["topic"],
+            "evidence": row["application_evidence"],
+            "application_evidence": row["application_evidence"],
         })
     summary = summarize(scored)
     from .compliance_evidence import pack_framework

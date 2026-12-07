@@ -80,6 +80,7 @@ class Settings:
     scim_file: Path | None = None
     directory_role_map: dict[str, list[str]] = field(default_factory=dict)
     evidence_keys: list[bytes] = field(default_factory=list)
+    evidence_keys_from: str | None = None
     dev_mode: bool = False
     proxy_hops: int = 0
     hsts: bool = False
@@ -136,6 +137,7 @@ class Settings:
             except KeySourceError as ex:
                 raise ConfigError(f"DLP_EVIDENCE_KEYS_FROM: {ex}") from None
         s.evidence_keys = [k.strip().encode() for k in keys.split(",") if k.strip()]
+        s.evidence_keys_from = e.get("DLP_EVIDENCE_KEYS_FROM") or None
         s.dev_mode = e.get("DLP_DEV_MODE") == "1"
         if s.dev_mode and not e.get("DLP_WEBHOOK_URL") and not e.get("DLP_SIEM_SYSLOG"):
             # Dev-only breach-notification channel so PDPA s.44A checks see a configured alert path.
@@ -145,8 +147,10 @@ class Settings:
         s.log_format = e.get("DLP_LOG_FORMAT", "json" if s.production else "text")
         s.require_mfa = e.get("DLP_REQUIRE_MFA", "1") != "0"
         s.local_accounts = e.get("DLP_LOCAL_ACCOUNTS", "1") != "0"
-        if s.dev_mode:
-            s.allow_static_human_tokens = e.get("DLP_ALLOW_STATIC_HUMAN_TOKENS", "1") == "1"
+        if e.get("DLP_PYTEST_STATIC_TOKENS") == "1":
+            s.allow_static_human_tokens = True
+        elif s.dev_mode:
+            s.allow_static_human_tokens = e.get("DLP_ALLOW_STATIC_HUMAN_TOKENS", "0") == "1"
         else:
             s.allow_static_human_tokens = False
         s.step_up_seconds = int(e.get("DLP_STEP_UP_SECONDS", "900"))

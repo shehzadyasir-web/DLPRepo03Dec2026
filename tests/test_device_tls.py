@@ -98,6 +98,7 @@ def test_device_tls_ingest(app, client, tmp_path):
 
 def test_pilot_requires_device_identity_for_selected_group(db, users_file, tmp_path, monkeypatch):
     from dlp import app as appmod
+    monkeypatch.setenv("DLP_PYTEST_STATIC_TOKENS", "1")
     monkeypatch.setenv("DLP_DEVICE_MTLS", "pilot")
     monkeypatch.setenv("DLP_DEVICE_MTLS_GROUPS", "finance-pcs")
     monkeypatch.setattr(appmod, "Database", lambda url: db)

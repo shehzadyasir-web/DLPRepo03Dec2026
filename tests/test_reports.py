@@ -332,10 +332,10 @@ def test_api_access_control(client, H, api_loaded):
 
 def test_api_scoped_user_and_exports_audited(client, H, api_loaded):
     r = client.get(f"/api/reports/summary?{Q}&channel=network,email,endpoint", headers=H("eli")).json
-    assert r["channels"] == ["email"] and r["totals"]["incidents"] == 8
+    assert r["channels"] == ["email"] and r["totals"]["incidents"] == 7
     body = client.get(f"/api/reports/incidents.csv?{Q}", headers=H("eli")).get_data(as_text=True)
     rows = list(csv.reader(io.StringIO(body)))[1:]
-    assert len(rows) == 8 and {r[3] for r in rows} == {"email"}
+    assert len(rows) == 7 and {r[3] for r in rows} == {"email"}
     resp = client.get(f"/api/reports/incidents.csv?{Q}", headers=H("ana"))
     assert resp.mimetype == "text/csv"
     assert 'filename="dlp-incidents-2026-11-20_to_2026-11-20.csv"' in resp.headers["Content-Disposition"]

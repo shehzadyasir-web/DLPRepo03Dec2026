@@ -135,6 +135,8 @@ def users_file(tmp_path):
 @pytest.fixture
 def app(db, users_file, tmp_path, monkeypatch):
     from dlp import app as appmod
+    monkeypatch.setenv("DLP_PYTEST_STATIC_TOKENS", "1")
+    monkeypatch.setenv("DLP_EVIDENCE_KEYS", Fernet.generate_key().decode())
     monkeypatch.setattr(appmod, "Database", lambda url: db)
     a = appmod.create_app("ignored://", users_file, tmp_path / "data", dev_mode=True)
     a.config["TESTING"] = True
@@ -142,6 +144,9 @@ def app(db, users_file, tmp_path, monkeypatch):
     n = a.config.get("NOTIFIER")
     if n is not None and getattr(n, "enabled", False):
         n.close()
+    af = a.config.get("AUDIT_FORWARD")
+    if af is not None and getattr(af, "enabled", False):
+        af.close()
 
 
 @pytest.fixture
