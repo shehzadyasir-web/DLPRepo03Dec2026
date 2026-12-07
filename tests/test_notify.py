@@ -179,6 +179,7 @@ def wired(db, users_file, tmp_path, monkeypatch):
                   "DLP_WEBHOOK_URL": hook.url, "DLP_WEBHOOK_FORMAT": "teams", "DLP_DEV_MODE": "1",
                   "DLP_SMTP_HOST": "127.0.0.1", "DLP_SMTP_PORT": str(smtp.port), "DLP_SMTP_STARTTLS": "0",
                   "DLP_ALERT_EMAIL_TO": "soc@acme.example", "DLP_CONSOLE_URL": "https://dlp.acme.example"})
+    monkeypatch.setenv("DLP_PYTEST_STATIC_TOKENS", "1")
     monkeypatch.setattr(appmod, "Database", lambda url: db)
     a = appmod.create_app("ignored://", users_file, tmp_path / "data", dev_mode=True, notifier=n)
     yield a, n, udp, tcp, hook, smtp

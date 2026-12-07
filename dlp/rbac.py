@@ -35,6 +35,7 @@ PERMS = {
     "agent.approve",          # approve another person's uninstall/stop request (two-person rule)
     "response.ticket",       # create ITSM ticket from an incident (audited)
     "response.isolate",      # queue endpoint network isolation / release (audited)
+    "integrations.manage",   # SIEM destination configuration (admin)
 }
 
 ROLES: dict[str, set[str]] = {
@@ -47,7 +48,7 @@ ROLES: dict[str, set[str]] = {
     "auditor": {"incident.read", "policy.read", "audit.read", "report.read", "report.export", "compliance.read"},
     "admin": {"incident.read", "policy.read", "policy.draft", "audit.read", "retention.purge", "connector.manage",
               "report.read", "report.export", "user.manage", "compliance.read", "agent.manage", "agent.approve",
-              "response.ticket", "response.isolate"},
+              "response.ticket", "response.isolate", "integrations.manage"},
     "ingest_service": {"ingest"},
     "user_admin": {"user.manage", "agent.manage", "agent.approve"},
 }
