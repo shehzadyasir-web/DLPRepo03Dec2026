@@ -379,7 +379,7 @@ func detectCredentials(t string) []string {
 
 var builtin = map[string]func(string) []string{
 	"credit_card": detectCreditCard, "iban": detectIBAN, "us_ssn": detectSSN, "my_mykad": detectMyKad,
-	"github_token": detectGitHubToken,
+	"github_token":  detectGitHubToken,
 	"crypto_wallet": detectCryptoWallet,
 	"pk_cnic":       detectCNIC, "email_address": detectEmail, "credentials": detectCredentials,
 	"track_data": detectTrack, "card_verification": detectCVV, "pin_data": detectPIN,

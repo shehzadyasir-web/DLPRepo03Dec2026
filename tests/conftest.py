@@ -30,7 +30,8 @@ from dlp.store import Store  # noqa: E402
 
 PG_URL = os.environ.get("DLP_TEST_PG_URL", "postgresql://dlp:dlp-dev-pass@127.0.0.1:55432/dlp_test")
 # One shared pool per pytest process — avoids "too many clients" when hundreds of tests each opened a pool.
-os.environ.setdefault("DLP_PG_POOL_MAX", "2")
+# Concurrent replica/schema tests (e.g. test_cloud_ready) need >2 checkouts while install_schema holds a connection.
+os.environ.setdefault("DLP_PG_POOL_MAX", "8")
 _PG_SESSION_DB: Database | None = None
 POLICY = ROOT / "policies" / "default.yaml"
 
