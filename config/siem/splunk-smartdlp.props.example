@@ -1,0 +1,20 @@
+# Splunk example: props.conf excerpt for sourcetype smartdlp (ECS JSON from HEC or file)
+[smartdlp]
+SHOULD_LINEMERGE = false
+LINE_BREAKER = ([\r\n]+)\d+\s
+TIME_PREFIX = "@timestamp":"
+TIME_FORMAT = %Y-%m-%dT%H:%M:%S.%3N%Z
+KV_MODE = json
+MAX_TIMESTAMP_LOOKAHEAD = 32
+TRUNCATE = 99999
+
+# Optional: CEF over syslog relay
+[syslog:smartdlp-cef]
+REPORT-cef = report-cef
+
+[report-cef]
+REPORT-cef = cef-logs
+
+[cef-logs]
+REGEX = CEF:(\d+)\|([^\|]*)\|([^\|]*)\|([^\|]*)\|([^\|]*)\|([^\|]*)\|([^\|]*)\|(.*?)
+FORMAT = cef_version::$1 device_vendor::$2 device_product::$3 device_version::$4 signature_id::$5 name::$6 severity::$7 extensions::$8

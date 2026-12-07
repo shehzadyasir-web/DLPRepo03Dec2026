@@ -77,6 +77,22 @@ def get_destination(db, dest_id: str) -> dict | None:
     return _row_to_api(rows[0]) if rows else None
 
 
+def upsert_destination(
+    db, dest_id: str, name: str, config: dict, *, preset: str | None = None, enabled: bool = True,
+) -> dict:
+    if get_destination(db, dest_id):
+        return update_destination(db, dest_id, name=name, config=config, enabled=enabled)  # type: ignore[return-value]
+    cfg = validate_config(config)
+    now = utcnow()
+    en = bool(enabled) if db.dialect == "postgresql" else int(enabled)
+    db.execute(
+        "INSERT INTO siem_destinations (id, name, enabled, preset, config_json, stats_json, created_at, updated_at) "
+        "VALUES (?,?,?,?,?,?,?,?)",
+        (dest_id, name, en, preset, json.dumps(cfg), "{}", now, now),
+    )
+    return get_destination(db, dest_id)  # type: ignore[return-value]
+
+
 def create_destination(db, name: str, config: dict, *, preset: str | None = None, enabled: bool = True) -> dict:
     cfg = validate_config(config)
     did = secrets.token_hex(8)

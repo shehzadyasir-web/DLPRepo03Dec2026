@@ -1,0 +1,34 @@
+{
+  "location": "eastus",
+  "properties": {
+    "description": "SmartDLP audit and incident events (ECS JSON) — replace placeholders before deploy",
+    "dataCollectionEndpointId": "/subscriptions/<SUB>/resourceGroups/<RG>/providers/Microsoft.Insights/dataCollectionEndpoints/<DCE_NAME>",
+    "streamDeclarations": {
+      "Custom-DLPLogs": {
+        "columns": [
+          { "name": "TimeGenerated", "type": "datetime" },
+          { "name": "event_dataset", "type": "string" },
+          { "name": "event_action", "type": "string" },
+          { "name": "user_name", "type": "string" },
+          { "name": "labels_incident_id", "type": "string" },
+          { "name": "labels_channel", "type": "string" },
+          { "name": "RawData", "type": "string" }
+        ]
+      }
+    },
+    "dataFlows": [
+      {
+        "streams": ["Custom-DLPLogs"],
+        "destinations": ["sentinel-dlp-logs"],
+        "transformKql": "source\n| extend parsed = parse_json(RawData)\n| extend TimeGenerated = todatetime(parsed['@timestamp'])\n| extend event_dataset = tostring(parsed['event.dataset'])\n| extend event_action = tostring(parsed['event.action'])\n| extend user_name = tostring(parsed['user.name'])\n| extend labels_incident_id = tostring(parsed['labels.incident_id'])\n| extend labels_channel = tostring(parsed['labels.channel'])",
+        "outputStream": "Microsoft-Sentinel-DLPLogs"
+      }
+    ],
+    "destinations": {
+      "sentinel-dlp-logs": {
+        "workspaceResourceId": "/subscriptions/<SUB>/resourceGroups/<RG>/providers/Microsoft.OperationalInsights/workspaces/<WORKSPACE>",
+        "name": "DLPLogs"
+      }
+    }
+  }
+}
