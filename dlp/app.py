@@ -155,9 +155,20 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
 
     store.on_audit = _chain_audit
     pci = PciCompliance(store, svc, cfg, accounts, directory, audit_forward=audit_fwd)
+    demo_hb = None
+    if dev:
+        from .demo_heartbeat import DemoHeartbeatService
+        from .dev_seed import rebind_demo_siem_collector
+
+        try:
+            rebind_demo_siem_collector(db, data_dir, siem_fwd)
+        except Exception:  # noqa: BLE001
+            pass
+        demo_hb = DemoHeartbeatService(agents, enabled=True)
+        demo_hb.start()
     app.config.update(SVC=svc, STORE=store, DIRECTORY=directory, DEV=dev, DB=db, SETTINGS=cfg, AUTHN=authn,
                       ACCOUNTS=accounts, PCI=pci, AGENTS=agents, NOTIFIER=notify, AUDIT_FORWARD=audit_fwd,
-                      SIEM_FORWARD=siem_fwd, TICKETS=tickets, EDM=edm)
+                      SIEM_FORWARD=siem_fwd, TICKETS=tickets, EDM=edm, DEMO_HEARTBEAT=demo_hb)
 
     def compliance_reports_for(channels: list[str] | None):
         return build_compliance_reports(
@@ -815,6 +826,14 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         h["audit_forward"] = audit_fwd.status()
         h["siem_forward"] = siem_fwd.status()
         h["coverage"] = coverage_chips()
+        ag_sum = agent_summary(agents.list())
+        for c in h.get("connectors") or []:
+            if c.get("connector") == "endpoint-agent":
+                act = int(ag_sum.get("active") or 0)
+                stale = int(ag_sum.get("stale") or 0)
+                fresh = max(act - stale, 0)
+                c["available"] = act > 0 and stale < act
+                c["detail"] = f"{fresh}/{act} agents heartbeat-fresh ({stale} stale)"
         return jsonify(h)
 
     @app.get("/api/admin/siem/presets")
@@ -1361,6 +1380,52 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     def agent_decision(rid):
         return jsonify(agents.decide(rid, g.principal.username, bool(body().get("approve"))))
 
+    @app.get("/api/media-sanitization")
+    @auth("compliance.read")
+    def media_sanitization_list():
+        from .media_sanitization import list_records
+
+        return jsonify(items=list_records(store.db))
+
+    @app.post("/api/media-sanitization")
+    @auth("compliance.read", step_up=True)
+    def media_sanitization_create():
+        from .media_sanitization import create_record
+
+        b = body() or {}
+        cert_b64 = b.get("certificate_b64")
+        cert_sha = b.get("certificate_sha256")
+        if cert_b64 and not cert_sha:
+            import hashlib
+
+            cert_sha = hashlib.sha256(__import__("base64").b64decode(cert_b64)).hexdigest()
+        rec = create_record(
+            store.db,
+            asset_tag=str(b.get("asset_tag") or ""),
+            method=str(b.get("method") or ""),
+            sanitized_at=str(b.get("sanitized_at") or utcnow()),
+            operator=str(b.get("operator") or g.principal.username),
+            verifier=str(b.get("verifier") or ""),
+            actor=g.principal.username,
+            certificate_sha256=cert_sha,
+            demo=bool(b.get("demo")),
+            notes=str(b.get("notes") or ""),
+            store=store,
+        )
+        return jsonify(rec)
+
+    @app.put("/api/media-sanitization/<rid>")
+    @auth("compliance.read", step_up=True)
+    def media_sanitization_update(rid: str):
+        from .media_sanitization import update_record
+
+        b = body() or {}
+        rec = update_record(store.db, rid, actor=g.principal.username, store=store, **{
+            k: b[k] for k in ("asset_tag", "method", "sanitized_at", "operator", "verifier", "certificate_sha256", "notes")
+            if k in b
+        })
+        return jsonify(rec)
+
     @app.get("/api/compliance/pci")
     @auth("compliance.read")
     def compliance_pci():
@@ -1525,6 +1590,9 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
             out["shadow_backfill"] = backfill_shadow_copies(store)
         out["demo_resolutions"] = seed_demo_resolutions(store)
         out["demo_agents"] = seed_demo_agents(agents)
+        hb = app.config.get("DEMO_HEARTBEAT")
+        if hb is not None:
+            out["demo_heartbeat"] = hb.tick()
         if b.get("compliance_demo", True):
             out["compliance_fixup"] = seed_compliance_fixup(store, app.config.get("ACCOUNTS"))
             from .dev_seed import (

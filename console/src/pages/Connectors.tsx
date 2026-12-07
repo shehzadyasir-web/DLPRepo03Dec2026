@@ -53,7 +53,7 @@ export default function ConnectorsPage({ me }: { me?: Me }) {
                 <td><span className={`pill ${c.available ? "status-active" : "medium"}`}>{c.available ? "Active" : "Pending"}</span></td>
                 <td className="muted">{fmtTs(c.last_event_at)}</td>
                 <td>
-                  {can(me || { roles: [] } as Me, "connector.manage") ? (
+                  {me && can(me, "connector.manage") ? (
                     <button type="button" className="secondary" onClick={async () => {
                       await api(`/api/admin/connectors/${c.channel}`, {
                         method: "POST",

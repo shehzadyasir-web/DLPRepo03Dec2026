@@ -229,6 +229,42 @@ def main(argv: list[str] | None = None) -> int:
             acc.admin_set_disabled(argv[1].lower(), cmd == "disable", "system:cli")
             print(json.dumps({cmd + "d": argv[1].lower()}))
         return 0
+    if cmd == "media-sanitization":
+        import argparse
+        from .media_sanitization import create_record, list_records
+
+        ap = argparse.ArgumentParser(prog="dlp.cli media-sanitization")
+        sub = ap.add_subparsers(dest="op", required=True)
+        ls = sub.add_parser("list")
+        ls.add_argument("--limit", type=int, default=50)
+        add = sub.add_parser("add")
+        add.add_argument("--asset-tag", required=True)
+        add.add_argument("--method", required=True, choices=("clear", "purge", "destroy"))
+        add.add_argument("--sanitized-at", default="")
+        add.add_argument("--operator", default="cli")
+        add.add_argument("--verifier", default="")
+        add.add_argument("--certificate-sha256", default="")
+        add.add_argument("--notes", default="")
+        a = ap.parse_args(argv[1:])
+        _, store = _service()
+        if a.op == "list":
+            print(json.dumps(list_records(store.db, limit=a.limit), indent=2))
+            return 0
+        from .store import utcnow
+        rec = create_record(
+            store.db,
+            asset_tag=a.asset_tag,
+            method=a.method,
+            sanitized_at=a.sanitized_at or utcnow(),
+            operator=a.operator,
+            verifier=a.verifier,
+            actor="system:cli",
+            certificate_sha256=a.certificate_sha256 or None,
+            notes=a.notes or None,
+            store=store,
+        )
+        print(json.dumps(rec, indent=2))
+        return 0
     if cmd == "replay":
         from .models import Channel
         svc, store = _service()

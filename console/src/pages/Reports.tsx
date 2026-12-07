@@ -79,8 +79,8 @@ export default function ReportsPage({ me }: { me: Me }) {
     if (!data?.trend?.length) return [];
     return data.trend.map((d) => ({
       day: d.day.slice(5),
-      volume: scope.reduce((s, c) => s + ((d as Record<string, number>)[c] || 0), 0),
-      items: scope.reduce((s, c) => s + ((d as Record<string, number>)[c] || 0), 0),
+      volume: scope.reduce((s, c) => s + ((d as unknown as Record<string, number>)[c] || 0), 0),
+      items: scope.reduce((s, c) => s + ((d as unknown as Record<string, number>)[c] || 0), 0),
     }));
   }, [data, scope]);
 

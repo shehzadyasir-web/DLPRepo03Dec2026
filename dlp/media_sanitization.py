@@ -43,6 +43,7 @@ def create_record(
     certificate_sha256: str | None = None,
     demo: bool = False,
     notes: str | None = None,
+    store: Any | None = None,
 ) -> dict:
     ensure_table(db)
     method = method.lower()
@@ -71,7 +72,39 @@ def create_record(
             actor,
         ),
     )
-    return get_record(db, rid) or {}
+    rec = get_record(db, rid) or {}
+    if store is not None:
+        store.audit(actor, "media.sanitization.create", rid, asset_tag=tag, method=method, demo=demo)
+    return rec
+
+
+def update_record(
+    db: Any,
+    record_id: str,
+    *,
+    actor: str,
+    store: Any | None = None,
+    **fields: str,
+) -> dict:
+    ensure_table(db)
+    rec = get_record(db, record_id)
+    if not rec:
+        raise ValueError("no such record")
+    allowed = {"asset_tag", "method", "sanitized_at", "operator", "verifier", "certificate_sha256", "notes"}
+    sets, args = [], []
+    for k, v in fields.items():
+        if k not in allowed or v is None:
+            continue
+        sets.append(f"{k} = ?")
+        args.append(v)
+    if not sets:
+        return rec
+    args.append(record_id)
+    db.execute(f"UPDATE media_sanitization_records SET {', '.join(sets)} WHERE id = ?", args)
+    out = get_record(db, record_id) or rec
+    if store is not None:
+        store.audit(actor, "media.sanitization.update", record_id, fields=list(fields.keys()))
+    return out
 
 
 def get_record(db: Any, record_id: str) -> dict | None:

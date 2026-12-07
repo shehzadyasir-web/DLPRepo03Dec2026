@@ -4,46 +4,21 @@ from __future__ import annotations
 import copy
 import json
 import re
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
 from typing import Any
 
 from .detectors import luhn_ok, make_keyword_detector, make_pattern_detector
 from .policy import PolicyError
+from .safe_regex import MATCH_TIMEOUT_S, validate_pattern as _validate_pattern_safe, timed_findall
 
 RULE_TYPES = ("regex", "keywords", "file_type", "data_id", "match_count")
 ACTIONS = ("audit", "alert", "warn", "block", "quarantine")
 SEVERITIES = ("low", "medium", "high", "critical")
 PATTERN_MAX_LEN = 500
-PATTERN_TIMEOUT_S = 0.25
-REDOS_GUARD = re.compile(r"(\([^)]*[+*][^)]*\)[+*{]|\([^)]+\)\{[0-9,]{4,})")
-
-
-def _regex_probe(pattern: str, probe: str, *, timeout_s: float) -> None:
-    """Run a short match probe in a worker thread (safe under Flask threaded mode)."""
-
-    def _run() -> None:
-        re.compile(pattern).findall(probe)
-
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        fut = pool.submit(_run)
-        try:
-            fut.result(timeout=timeout_s)
-        except FuturesTimeout as e:
-            raise PolicyError("pattern rejected: evaluation timed out") from e
+PATTERN_TIMEOUT_S = MATCH_TIMEOUT_S
 
 
 def validate_pattern(pattern: str) -> str:
-    p = (pattern or "").strip()
-    if not p or len(p) > PATTERN_MAX_LEN:
-        raise PolicyError(f"pattern must be 1-{PATTERN_MAX_LEN} characters")
-    if REDOS_GUARD.search(p):
-        raise PolicyError("pattern rejected: nested quantifiers look unsafe (ReDoS)")
-    try:
-        re.compile(p)
-    except re.error as e:
-        raise PolicyError(f"invalid regex: {e}") from e
-    _regex_probe(p, "x" * 20, timeout_s=PATTERN_TIMEOUT_S)
-    return p
+    return _validate_pattern_safe(pattern)
 
 
 def make_proximity_keyword_detector(keywords: list[str], proximity: int):

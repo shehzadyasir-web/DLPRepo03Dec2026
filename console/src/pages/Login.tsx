@@ -145,7 +145,7 @@ export default function LoginPage({ onLogin }: { onLogin: (m: Me) => void }) {
 
   return (
     <div className="login-shell">
-      <motionBrand />
+      <MotionBrand />
       <div className="login-form-wrap">
         {step === "pw" && authCfg && authCfg.local_accounts === false && showOidc ? (
           <SsoOnlyCard
@@ -233,7 +233,7 @@ function SsoDivider() {
   );
 }
 
-function motionBrand() {
+function MotionBrand() {
   return (
     <div className="login-brand">
       <span className="brand-mark" style={{ width: 48, height: 48, marginBottom: 24 }} aria-hidden />

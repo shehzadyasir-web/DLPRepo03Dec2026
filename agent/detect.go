@@ -231,27 +231,50 @@ var cnicRe = regexp.MustCompile(`\b([1-7]\d{4})-(\d{7})-(\d)\b`)
 func detectCNIC(t string) []string { return cnicRe.FindAllString(t, -1) }
 
 var mykadRe = regexp.MustCompile(`\b(\d{2})(\d{2})(\d{2})-(\d{2})-(\d{4})\b`)
+var mykadCompactRe = regexp.MustCompile(`\b(\d{2})(\d{2})(\d{2})(\d{2})(\d{4})\b`)
 
 func mykadPB(n int) bool {
 	return (n >= 1 && n <= 16) || (n >= 21 && n <= 68) || n == 71 || n == 72 || (n >= 74 && n <= 79) || (n >= 82 && n <= 99)
 }
 
-func detectMyKad(t string) []string {
-	var out []string
-	for _, m := range mykadRe.FindAllStringSubmatch(t, -1) {
-		pb, _ := strconv.Atoi(m[4])
-		if !mykadPB(pb) {
-			continue
+func mykadValid(yy, mm, dd, pb int) bool {
+	if !mykadPB(pb) {
+		return false
+	}
+	for _, c := range []int{1900, 2000} {
+		d := time.Date(c+yy, time.Month(mm), dd, 0, 0, 0, 0, time.UTC)
+		if d.Month() == time.Month(mm) && d.Day() == dd && mm >= 1 && mm <= 12 {
+			return true
 		}
+	}
+	return false
+}
+
+func detectMyKad(t string) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(s string) {
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	for _, m := range mykadRe.FindAllStringSubmatch(t, -1) {
 		yy, _ := strconv.Atoi(m[1])
 		mm, _ := strconv.Atoi(m[2])
 		dd, _ := strconv.Atoi(m[3])
-		for _, c := range []int{1900, 2000} {
-			d := time.Date(c+yy, time.Month(mm), dd, 0, 0, 0, 0, time.UTC)
-			if d.Month() == time.Month(mm) && d.Day() == dd && mm >= 1 && mm <= 12 {
-				out = append(out, m[0])
-				break
-			}
+		pb, _ := strconv.Atoi(m[4])
+		if mykadValid(yy, mm, dd, pb) {
+			add(m[0])
+		}
+	}
+	for _, m := range mykadCompactRe.FindAllStringSubmatch(t, -1) {
+		yy, _ := strconv.Atoi(m[1])
+		mm, _ := strconv.Atoi(m[2])
+		dd, _ := strconv.Atoi(m[3])
+		pb, _ := strconv.Atoi(m[4])
+		if mykadValid(yy, mm, dd, pb) {
+			add(m[1] + m[2] + m[3] + "-" + m[4] + "-" + m[5])
 		}
 	}
 	return out
@@ -288,6 +311,10 @@ func detectTrack(t string) []string {
 	}
 	return out
 }
+
+var githubTokenRe = regexp.MustCompile(`\b(?:gh[psour]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{80,})\b`)
+
+func detectGitHubToken(t string) []string { return githubTokenRe.FindAllString(t, -1) }
 
 func hasPAN(t string) bool { return len(detectCreditCard(t)) > 0 || len(detectTrack(t)) > 0 }
 
@@ -352,6 +379,7 @@ func detectCredentials(t string) []string {
 
 var builtin = map[string]func(string) []string{
 	"credit_card": detectCreditCard, "iban": detectIBAN, "us_ssn": detectSSN, "my_mykad": detectMyKad,
+	"github_token": detectGitHubToken,
 	"crypto_wallet": detectCryptoWallet,
 	"pk_cnic":       detectCNIC, "email_address": detectEmail, "credentials": detectCredentials,
 	"track_data": detectTrack, "card_verification": detectCVV, "pin_data": detectPIN,
