@@ -243,10 +243,10 @@ function DrawerBody({ selected, tab, setTab, lineage, busy, onClose, onAssign, o
       {tab === "findings" && (
         <div>
           {findings.map((f, i) => (
-            <motionCard key={i} className="card" style={{ marginBottom: 12 }}>
+            <MotionCard key={i} className="card" style={{ marginBottom: 12 }}>
               <span className={`pill ${f.confidence === "high" ? "critical" : "medium"}`}>{f.detector || "detector"}</span>
               <p className="redacted" style={{ marginTop: 8 }}>{showFinding(f)}</p>
-            </motionCard>
+            </MotionCard>
           ))}
           {lineage.length > 0 && (
             <div>
@@ -263,7 +263,7 @@ function DrawerBody({ selected, tab, setTab, lineage, busy, onClose, onAssign, o
           <dt>Channel</dt><dd>{selected.channel}</dd>
         </dl>
       )}
-      <motionActions busy={busy} assignee={assignee} setAssignee={setAssignee} status={status} setStatus={setStatus}
+      <MotionActions busy={busy} assignee={assignee} setAssignee={setAssignee} status={status} setStatus={setStatus}
         resolution={resolution} setResolution={setResolution} comment={comment} setComment={setComment}
         onAssign={onAssign} onStatus={onStatus} onComment={onComment} onFalsePositive={onFalsePositive}
         onTicket={onTicket} incidentId={selected.id} />
@@ -271,7 +271,7 @@ function DrawerBody({ selected, tab, setTab, lineage, busy, onClose, onAssign, o
   );
 }
 
-function motionActions(props: {
+function MotionActions(props: {
   busy: boolean;
   assignee: string;
   setAssignee: (s: string) => void;
@@ -327,6 +327,6 @@ function findingsFrom(d: IncidentDetail): Finding[] {
   return [{ detector: d.rules?.[0]?.name || "policy", snippet: typeof d.summary === "string" ? d.summary : "", confidence: "likely" }];
 }
 
-function motionCard({ className, style, children }: { className: string; style?: React.CSSProperties; children: ReactNode }) {
+function MotionCard({ className, style, children }: { className: string; style?: React.CSSProperties; children: ReactNode }) {
   return <div className={className} style={style}>{children}</div>;
 }

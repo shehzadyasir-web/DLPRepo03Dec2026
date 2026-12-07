@@ -241,8 +241,8 @@ export default function OverviewPage() {
         <KpiTile label="Blocked" value={kpis?.actions?.block} />
         <KpiTile label="Warned" value={kpis?.actions?.warn} />
         <KpiTile label="Audited" value={kpis?.actions?.audit} />
-        <KpiTile label="Policy coverage" value={kpis?.policy_coverage_pct} suffix="%" />
-        <KpiTile label="MFA coverage" value={kpis?.mfa_coverage_pct} suffix="%" />
+        <KpiTile label="Policy coverage" value={kpis?.policy_coverage_pct ?? undefined} suffix="%" />
+        <KpiTile label="MFA coverage" value={kpis?.mfa_coverage_pct ?? undefined} suffix="%" />
         <KpiTile
           label="False-positive rate"
           value={kpis?.false_positive_rate != null ? Math.round(kpis.false_positive_rate * 1000) / 10 : undefined}
@@ -376,11 +376,11 @@ export default function OverviewPage() {
                 <Area yAxisId="items" type="monotone" dataKey="items" stroke="#ecbb82" fill="#ecbb82" fillOpacity={0.35} name="Items" />
               </AreaChart>
             </ResponsiveContainer>
-            <motionLegend />
+            <MotionLegend />
           </div>
           <div>
             {channelBars.map((c) => (
-              <motionBarRow key={c.ch} c={c} onClick={() => nav(`/incidents?channel=${c.ch.toLowerCase()}`)} />
+              <MotionBarRow key={c.ch} c={c} onClick={() => nav(`/incidents?channel=${c.ch.toLowerCase()}`)} />
             ))}
           </div>
         </div>
@@ -640,7 +640,7 @@ function pciGaps(d: Overview | null) {
   return (s.FAIL || 0) + (s.ACTION || 0);
 }
 
-function motionLegend() {
+function MotionLegend() {
   return (
     <div className="chart-legend">
       <span style={{ color: "#a480e1" }}>● Volume (GB est.)</span>
@@ -649,7 +649,7 @@ function motionLegend() {
   );
 }
 
-function motionBarRow({ c, onClick }: { c: { ch: string; gb: number; items: number; policies: number }; onClick: () => void }) {
+function MotionBarRow({ c, onClick }: { c: { ch: string; gb: number; items: number; policies: number }; onClick: () => void }) {
   const w = Math.min(100, c.gb * 8);
   return (
     <button type="button" className="ghost" style={{ width: "100%", textAlign: "left", marginBottom: 10 }} onClick={onClick}>

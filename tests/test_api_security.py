@@ -98,9 +98,6 @@ def test_keyset_pagination(client, H, loaded):
         return len(n) if isinstance(n, list) else int(n)
 
     total = sum(_fixture_incidents(v) for v in loaded.values())
-    extra = loaded.get("ueba_frank_warmup")
-    if isinstance(extra, int):
-        total += extra
     assert len(seen) == len(set(seen)) == total
 
 

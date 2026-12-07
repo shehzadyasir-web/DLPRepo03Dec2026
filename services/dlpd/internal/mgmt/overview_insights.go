@@ -113,10 +113,10 @@ func (s *Server) handleOverviewRisk(w http.ResponseWriter, r *http.Request) {
 	trend := s.riskTrend(days)
 	out := map[string]any{
 		"score": round1(score), "band": riskBand(score), "weights": wmap,
-		"components": roundComponents(comp),
-		"delta_7d":  s.riskDelta(score, 7),
-		"delta_30d": s.riskDelta(score, 30),
-		"trend":     trend,
+		"components":          roundComponents(comp),
+		"delta_7d":            s.riskDelta(score, 7),
+		"delta_30d":           s.riskDelta(score, 30),
+		"trend":               trend,
 		"top_risky_users":     s.topRiskyUsers(r, p),
 		"top_risky_endpoints": s.topRiskyEndpoints(r, p),
 		"generated_at":        time.Now().UTC().Format(time.RFC3339),
@@ -179,10 +179,10 @@ func (s *Server) handleOverviewComplianceRate(w http.ResponseWriter, r *http.Req
 		overall = round1(overall / float64(n))
 	}
 	out := map[string]any{
-		"overall_pct": overall,
-		"frameworks":  frameworks,
-		"trend":       s.complianceTrend(days),
-		"generated_at":  time.Now().UTC().Format(time.RFC3339),
+		"overall_pct":  overall,
+		"frameworks":   frameworks,
+		"trend":        s.complianceTrend(days),
+		"generated_at": time.Now().UTC().Format(time.RFC3339),
 	}
 	_ = riskComp
 	writeJSON(w, out)

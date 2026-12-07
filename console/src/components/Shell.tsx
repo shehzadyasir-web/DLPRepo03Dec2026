@@ -37,6 +37,7 @@ const GROUPS: NavGroup[] = [
     title: "Govern",
     items: [
       { to: "/compliance", label: "Compliance", icon: "✓", perm: "compliance.read" },
+      { to: "/media-sanitization", label: "Media sanitisation", icon: "▣", perm: "compliance.read" },
       { to: "/audit", label: "Audit", icon: "≡", perm: "audit.read" },
     ],
   },
@@ -54,6 +55,7 @@ export default function Shell({ me, children }: { me: Me; children: ReactNode })
   const loc = useLocation();
   const [dark, setDark] = useState(() => localStorage.getItem("dlp-theme") === "dark");
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem("dlp-sidebar") === "1");
+  const [mobile, setMobile] = useState(() => typeof window !== "undefined" && window.innerWidth < 900);
   const { days: rangeDays, setDays: setRangeDays } = useOverviewRange();
 
   useEffect(() => {
@@ -63,6 +65,16 @@ export default function Shell({ me, children }: { me: Me; children: ReactNode })
   useEffect(() => {
     localStorage.setItem("dlp-sidebar", collapsed ? "1" : "0");
   }, [collapsed]);
+  useEffect(() => {
+    const onResize = () => {
+      const m = window.innerWidth < 900;
+      setMobile(m);
+      if (m) setCollapsed(true);
+    };
+    onResize();
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
 
   function isActive(to: string) {
     if (to === "/") return loc.pathname === "/";
@@ -76,8 +88,11 @@ export default function Shell({ me, children }: { me: Me; children: ReactNode })
       <p className="banner" role="status">
         <strong>SIMULATED ENFORCEMENT</strong> — prototype on synthetic data only.
       </p>
-      <div className="shell-body">
-        <aside className={`sidebar${collapsed ? " collapsed" : ""}`}>
+      <div className={`shell-body${mobile ? " mobile" : ""}`}>
+        {mobile && !collapsed && (
+          <button type="button" className="sidebar-backdrop" aria-label="Close menu" onClick={() => setCollapsed(true)} />
+        )}
+        <aside className={`sidebar${collapsed ? " collapsed" : ""}${mobile && !collapsed ? " drawer-open" : ""}`}>
           <button
             type="button"
             className="collapse-btn"
@@ -133,6 +148,11 @@ export default function Shell({ me, children }: { me: Me; children: ReactNode })
         </aside>
         <div className="main-col">
           <header className="top-bar">
+            {mobile && (
+              <button type="button" className="secondary" aria-label="Open menu" onClick={() => setCollapsed(false)}>
+                ☰
+              </button>
+            )}
             <input className="search" placeholder="Search incidents, policies…" aria-label="Global search" />
             <div className="top-bar-actions">
               <select

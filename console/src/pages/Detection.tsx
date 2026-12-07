@@ -118,7 +118,7 @@ export default function DetectionPage({ me }: { me: Me }) {
             </tbody>
           </table>
           {!catalog.length ? (
-            <motionEmpty onNew={() => setBuilderOpen(true)} canDraft={can(me, "policy.draft")} />
+            <MotionEmpty onNew={() => setBuilderOpen(true)} canDraft={can(me, "policy.draft")} />
           ) : null}
         </div>
       )}
@@ -170,16 +170,16 @@ function BuiltinDetectors({ items }: { items: BuiltinDetector[] }) {
   );
 }
 
-function motionEmpty({ onNew, canDraft }: { onNew: () => void; canDraft: boolean }) {
+function MotionEmpty({ onNew, canDraft }: { onNew: () => void; canDraft: boolean }) {
   return (
-    <motionDiv className="empty-state">
+    <MotionDiv className="empty-state">
       <p>No custom rules in the catalog yet.</p>
       {canDraft ? <button type="button" onClick={onNew}>+ New custom rule</button> : null}
-    </motionDiv>
+    </MotionDiv>
   );
 }
 
-function motionDiv({ className, children }: { className: string; children: ReactNode }) {
+function MotionDiv({ className, children }: { className: string; children: ReactNode }) {
   return <div className={className}>{children}</div>;
 }
 
@@ -318,7 +318,7 @@ function EdmPanel({ me, items, onDone }: { me: Me; items: { id: string; name: st
   return (
     <div>
       <p className="muted">Upload customer values (one per line) or a document. Only salted hashes are stored; attach identifiers via Policy YAML using returned <code>policy_identifier</code>.</p>
-      <motionEdmForm name={name} setName={setName} onUpload={upload} err={err} setErr={setErr} />
+      <MotionEdmForm name={name} setName={setName} onUpload={upload} err={err} setErr={setErr} />
       <div className="card table-wrap" style={{ marginTop: 16 }}>
         <table className="grid">
           <thead><tr><th>ID</th><th>Name</th><th>Kind</th><th>Size</th></tr></thead>
@@ -338,7 +338,7 @@ function EdmPanel({ me, items, onDone }: { me: Me; items: { id: string; name: st
   );
 }
 
-function motionEdmForm({ name, setName, onUpload, err, setErr }: {
+function MotionEdmForm({ name, setName, onUpload, err, setErr }: {
   name: string; setName: (s: string) => void;
   onUpload: (kind: "exact" | "document", f: File | null) => Promise<void>;
   err: string; setErr: (s: string) => void;

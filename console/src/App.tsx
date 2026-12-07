@@ -5,6 +5,7 @@ import LoginPage from "./pages/Login";
 import OverviewPage from "./pages/Overview";
 import IncidentsPage from "./pages/Incidents";
 import CompliancePage from "./pages/Compliance";
+import MediaSanitizationPage from "./pages/MediaSanitization";
 import PolicyPage from "./pages/Policy";
 import AgentsPage from "./pages/Agents";
 import AuditPage from "./pages/Audit";
@@ -45,6 +46,7 @@ export default function App() {
         <Route path="/incidents" element={<IncidentsPage />} />
         <Route path="/search" element={<SearchPage />} />
         <Route path="/compliance" element={<CompliancePage />} />
+        <Route path="/media-sanitization" element={<MediaSanitizationPage me={me} />} />
         <Route path="/policy" element={<PolicyPage me={me} />} />
         <Route path="/detection" element={<DetectionPage me={me} />} />
         <Route path="/connectors" element={<ConnectorsPage me={me} />} />

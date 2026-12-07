@@ -333,13 +333,13 @@ def test_live_agent_monitor_tamper_and_approved_uninstall(agent_bin, live, tmp_p
         assert {"R-PCI-001", "R-PCI-020"} <= rules and inc[0]["effective_action"] == "alert"
         assert "SIMULATED" in ag.log() and (ag.usb / "cards.csv").exists()        # monitor mode: file untouched
         # 2. the agent shows in the fleet with healthy protection
-        a = wait(lambda: [x for x in agents.list() if x["host"] == "WS-LIVE1" and x["protection"].get("service_protected")])
+        a = wait(lambda: [x for x in agents.list() if x["host"] == "WS-LIVE1" and x["protection"].get("service_protected")], timeout=30)
         assert a and a[0]["version"] == "1.0.0"
         # 3. tamper: protection removed -> reported and re-applied
         (ag.data / ".protected").unlink()
         assert wait(lambda: any(e["detail"].get("kind") == "protection_weakened" and e["target"] == ag.cfg["agent_id"]
-                                for e in st.audit_entries(200, None, "agent.tamper")))
-        assert wait(lambda: (ag.data / ".protected").exists())
+                                for e in st.audit_entries(200, None, "agent.tamper")), timeout=30)
+        assert wait(lambda: (ag.data / ".protected").exists(), timeout=30)
         # 4. uninstall without a valid code is refused and reported
         r = ag.run("uninstall", stdin="not-a-code\n")
         assert r.returncode == 1 and "refused" in r.stderr

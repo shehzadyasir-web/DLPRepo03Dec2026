@@ -59,6 +59,14 @@ def user_baselines(db: Database, allowed: list[str] | None = None, days: int = B
         f"SELECT user_id, destination, event_ts FROM incidents WHERE user_id IS NOT NULL AND created_at >= ?{wh}",
         [start] + args,
     )
+    from .ueba_activity import rows_for_baselines
+
+    since_day = start[:10]
+    for r in rows_for_baselines(db, since_day):
+        day = str(r["day"])
+        cnt = max(1, int(r.get("events") or 1))
+        for _ in range(min(cnt, 3)):
+            rows.append({"user_id": r["user_id"], "destination": "", "event_ts": f"{day}T12:00:00+00:00"})
     return _rollup(rows)
 
 

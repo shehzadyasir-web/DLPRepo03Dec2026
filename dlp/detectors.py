@@ -161,20 +161,46 @@ _MYKAD = re.compile(r"\b(\d{2})(\d{2})(\d{2})-(\d{2})-(\d{4})\b")
 _MYKAD_PB = set(range(1, 17)) | set(range(21, 60)) | set(range(60, 69)) | {71, 72} | set(range(74, 80)) | set(range(82, 100))
 
 
+_MYKAD_COMPACT = re.compile(r"\b(\d{2})(\d{2})(\d{2})(\d{2})(\d{4})\b")
+
+
+def _mykad_valid(yy: str, mm: str, dd: str, pb: str) -> bool:
+    if int(pb) not in _MYKAD_PB:
+        return False
+    for century in (1900, 2000):
+        try:
+            _dt.date(century + int(yy), int(mm), int(dd))
+            return True
+        except ValueError:
+            continue
+    return False
+
+
 def detect_my_mykad(text: str) -> list[str]:
     out = []
+    seen: set[str] = set()
     for m in _MYKAD.finditer(text):
         yy, mm, dd, pb, _ = m.groups()
-        if int(pb) not in _MYKAD_PB:
-            continue
-        for century in (1900, 2000):
-            try:
-                _dt.date(century + int(yy), int(mm), int(dd))
-                out.append(m.group())
-                break
-            except ValueError:
-                continue
+        if _mykad_valid(yy, mm, dd, pb) and m.group() not in seen:
+            seen.add(m.group())
+            out.append(m.group())
+    for m in _MYKAD_COMPACT.finditer(text):
+        yy, mm, dd, pb, tail = m.groups()
+        if _mykad_valid(yy, mm, dd, pb):
+            fmt = f"{yy}{mm}{dd}-{pb}-{tail}"
+            if fmt not in seen:
+                seen.add(fmt)
+                out.append(fmt)
     return out
+
+
+_GITHUB_TOKEN = re.compile(
+    r"\b(?:gh[psour]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{80,})\b",
+)
+
+
+def detect_github_token(text: str) -> list[str]:
+    return [m.group() for m in _GITHUB_TOKEN.finditer(text)]
 
 
 # Pakistani CNIC: #####-#######-#  (first digit = province 1-7)
@@ -335,22 +361,16 @@ def detect_customer_records(text: str) -> list[str]:
 # --------------------------------------------------------------------------- dictionaries
 
 def make_pattern_detector(pattern: str) -> Callable[[str], list[str]]:
-    """Compile admin-supplied pattern with ReDoS guard (see dlp.custom_rules.validate_pattern)."""
-    from . import custom_rules as cr
+    """Compile admin-supplied pattern with ReDoS guard (see dlp.safe_regex)."""
+    from .safe_regex import compile_pattern, timed_findall
 
-    pat = re.compile(cr.validate_pattern(pattern))
+    pat = compile_pattern(pattern)
 
     def _detect(text: str) -> list[str]:
-        from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
-
-        if len(text) > 2_000_000:
-            text = text[:2_000_000]
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            fut = pool.submit(pat.findall, text)
-            try:
-                return fut.result(timeout=cr.PATTERN_TIMEOUT_S)[:100]
-            except FuturesTimeout:
-                return []
+        try:
+            return timed_findall(pat, text)
+        except Exception:  # noqa: BLE001
+            return []
 
     return _detect
 
@@ -416,6 +436,7 @@ BUILTIN: dict[str, Callable[[str], list[str]]] = {
     "payroll": detect_payroll,
     "customer_records": detect_customer_records,
     "crypto_wallet": detect_crypto_wallet,
+    "github_token": detect_github_token,
 }
 
 

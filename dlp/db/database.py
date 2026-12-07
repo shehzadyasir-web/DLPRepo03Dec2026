@@ -62,8 +62,17 @@ class Database:
                 from psycopg_pool import ConnectionPool
                 from psycopg.rows import dict_row
                 pool_max = max(1, min(20, int(os.environ.get("DLP_PG_POOL_MAX", "10"))))
-                self._pool = ConnectionPool(url, min_size=1, max_size=pool_max,
-                                            kwargs={"row_factory": dict_row, "autocommit": True}, open=True)
+                self._pool = ConnectionPool(
+                    url,
+                    min_size=1,
+                    max_size=pool_max,
+                    kwargs={
+                        "row_factory": dict_row,
+                        "autocommit": True,
+                        "options": "-c TimeZone=UTC",
+                    },
+                    open=True,
+                )
                 self.driver = "psycopg"
             except ImportError:
                 from . import pgwire
@@ -269,8 +278,8 @@ class Database:
 
     def reset(self) -> None:
         """Drop all DLP tables (tests only)."""
-        tables = ["siem_forward_outbox", "siem_destinations", "agent_silence_episodes", "agent_silence_responses",
-                  "media_sanitization_records",
+        tables = ["siem_forward_outbox", "siem_destinations", "ueba_daily_activity", "agent_silence_episodes",
+                  "agent_silence_responses", "media_sanitization_records",
                   "notify_outbox", "agent_request_nonces",
                   "agent_vdi_sessions", "edm_indexes", "agent_commands",
                   "incident_screenshots", "incident_shadow_copies",

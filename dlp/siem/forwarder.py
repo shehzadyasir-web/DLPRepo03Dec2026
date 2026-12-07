@@ -67,19 +67,12 @@ class SiemForwarder:
     def healthy(self, max_age_s: int = 300) -> bool:
         if not self.enabled:
             return False
-        now = dt.datetime.now(dt.timezone.utc)
+        flags = []
         for d in self._dests:
-            stats = d.get("stats") or {}
-            ts = stats.get("last_success_at")
-            if not ts:
+            if not d.get("enabled", True):
                 continue
-            try:
-                last = dt.datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
-            except ValueError:
-                continue
-            if (now - last).total_seconds() <= max_age_s:
-                return True
-        return False
+            flags.append(self._dest_healthy(d.get("stats") or {}, max_age_s=max_age_s))
+        return bool(flags) and all(flags)
 
     def status(self) -> dict:
         destinations = []
@@ -95,27 +88,41 @@ class SiemForwarder:
                 "healthy": self._dest_healthy(st),
                 **{k: st.get(k) for k in ("sent", "failed", "last_success_at", "last_error", "last_error_at")},
             })
+        enabled = [x for x in destinations if x.get("enabled")]
+        aggregate_healthy = bool(enabled) and all(x["healthy"] for x in enabled)
         return {
             "enabled": any(x["enabled"] for x in destinations),
-            "healthy": self.healthy(),
+            "healthy": aggregate_healthy,
             "destinations": destinations,
             "queue_depth": outbox.depth(self.db),
             **self.stats,
             # legacy single-destination fields for Health backward compat
             "http": next((d["config"].get("url") for d in self._dests if d["config"].get("transport") == "https_webhook"), None),
             "syslog": next((d["config"].get("url") for d in self._dests if str(d["config"].get("transport", "")).startswith("syslog")), None),
-            "last_success_at": max((d.get("stats", {}).get("last_success_at") for d in self._dests if d.get("stats")), default=None),
+            "last_success_at": max(
+                (s for d in self._dests if d.get("stats") for s in (d.get("stats", {}).get("last_success_at"),) if s),
+                default=None,
+            ),
         }
 
     def _dest_healthy(self, stats: dict, max_age_s: int = 300) -> bool:
-        ts = stats.get("last_success_at")
-        if not ts:
+        now = dt.datetime.now(dt.timezone.utc)
+
+        def _parse(ts: str | None) -> dt.datetime | None:
+            if not ts:
+                return None
+            try:
+                return dt.datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+            except ValueError:
+                return None
+
+        err = _parse(stats.get("last_error_at"))
+        ok = _parse(stats.get("last_success_at"))
+        if err and (ok is None or err >= ok):
             return False
-        try:
-            last = dt.datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
-        except ValueError:
+        if not ok:
             return False
-        return (dt.datetime.now(dt.timezone.utc) - last).total_seconds() <= max_age_s
+        return (now - ok).total_seconds() <= max_age_s
 
     def emit_audit(self, entry: dict) -> None:
         self._emit("audit", entry)

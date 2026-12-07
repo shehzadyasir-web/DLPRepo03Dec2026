@@ -28,6 +28,14 @@ const TABS = [
 ] as const;
 
 const STATUS_CLS: Record<string, string> = { PASS: "low", FAIL: "critical", ACTION: "high", INFO: "medium" };
+
+type NormControl = {
+  id: string;
+  title: string;
+  status: string;
+  evidence: string;
+  responsibility?: string;
+};
 const RING_COLORS: Record<string, string> = { PASS: "#16a34a", FAIL: "#dc2626", ACTION: "#ea580c", INFO: "#6b7280" };
 
 export default function CompliancePage() {
@@ -35,7 +43,7 @@ export default function CompliancePage() {
   const [pci, setPci] = useState<Pack | null>(null);
   const [rmit, setRmit] = useState<Pack | null>(null);
   const [pdpa, setPdpa] = useState<Pack | null>(null);
-  const [drawer, setDrawer] = useState<Control | null>(null);
+  const [drawer, setDrawer] = useState<NormControl | null>(null);
 
   useEffect(() => {
     api<Pack>("/api/compliance/pci").then(setPci).catch(() => undefined);
@@ -111,7 +119,7 @@ export default function CompliancePage() {
       )}
       {drawer && (
         <aside className="drawer" role="dialog">
-          <motionHead drawer={drawer} onClose={() => setDrawer(null)} />
+          <MotionHead drawer={drawer} onClose={() => setDrawer(null)} />
           <p className="muted">{drawer.evidence}</p>
           {drawer.responsibility ? <p><strong>Owner:</strong> {drawer.responsibility}</p> : null}
         </aside>
@@ -120,7 +128,7 @@ export default function CompliancePage() {
   );
 }
 
-function motionHead({ drawer, onClose }: { drawer: Control & { id: string; title: string }; onClose: () => void }) {
+function MotionHead({ drawer, onClose }: { drawer: NormControl; onClose: () => void }) {
   return (
     <div className="drawer-head">
       <h2 style={{ margin: 0 }}>{drawer.id}</h2>
@@ -129,7 +137,7 @@ function motionHead({ drawer, onClose }: { drawer: Control & { id: string; title
   );
 }
 
-function normalize(rows?: Control[]) {
+function normalize(rows?: Control[]): NormControl[] {
   return (rows || []).map((c, i) => ({
     id: c.requirement || c.reference || `CTL-${i + 1}`,
     title: c.title || c.topic || "—",
