@@ -122,6 +122,10 @@ def report(svc, store, settings, allowed: list[str] | None, notifier=None) -> di
          f"PAN evidence handling mode: {pci.get('pan_evidence', 'masked')}. "
          "Cloud and network channels record destination metadata for review.",
          "Document cross-border transfers, safeguards and vendor contracts for off-shore processing."),
+        ("Organizational (program)", "DPO, ROPA, and workforce privacy training",
+         "",
+         "DLP supplies technical controls and audit evidence; it is not a privacy management system.",
+         "Customer responsibility: DPO appointment, records of processing, DPIAs, and staff training."),
     ]
     audit_ok, _, _ = store.verify_audit_chain()
     raw = [dict(zip(CONTROL_FIELDS, row)) for row in controls]
