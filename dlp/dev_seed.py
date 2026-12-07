@@ -198,6 +198,44 @@ def seed_demo_media_sanitization(store) -> int:
     return len(demos)
 
 
+def seed_demo_siem_forwarding(db, data_dir, siem_fwd) -> dict:
+    """File collector destination + immediate delivery so PCI 10.3.3 shows recent success."""
+    from pathlib import Path
+
+    from .siem import config_store
+
+    path = Path(data_dir) / "siem-compliance-demo.jsonl"
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
+    config_store.upsert_destination(
+        db,
+        "demo-compliance-file",
+        "Demo compliance collector (JSONL)",
+        {
+            "transport": "file",
+            "format": "json_ecs",
+            "file_path": str(path),
+            "filters": {"kinds": ["audit", "incident"], "min_severity": "low"},
+        },
+        preset="demo",
+        enabled=True,
+    )
+    siem_fwd.reload()
+    siem_fwd.emit_audit({
+        "ts": utcnow(),
+        "actor": "system",
+        "action": "dev.compliance_demo.siem",
+        "target": str(path),
+        "hash": "demo",
+        "detail": {"note": "SIEM demo delivery for PCI 10.3.3 evidence"},
+    })
+    siem_fwd.flush(8.0)
+    healthy = siem_fwd.healthy()
+    return {"file": str(path), "healthy": healthy, "lines": len(path.read_text().splitlines()) if path.exists() else 0}
+
+
 def seed_demo_frank_ueba_warmup(store) -> int:
     """Give frank@acme.example incidents on multiple days so UEBA is not cold-start."""
     rows = store.db.execute(

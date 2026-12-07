@@ -1478,14 +1478,15 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
                 seed_demo_agent_silence_playbook,
                 seed_demo_frank_ueba_warmup,
                 seed_demo_media_sanitization,
+                seed_demo_siem_forwarding,
             )
 
             out["agent_silence_demo"] = seed_demo_agent_silence_playbook(store, agents)
             out["media_sanitization_demo"] = seed_demo_media_sanitization(store)
             out["ueba_frank_warmup"] = seed_demo_frank_ueba_warmup(store)
-            if audit_fwd.enabled:
-                store.audit("system", "dev.compliance_demo", None, audit_forward=True)
-                audit_fwd.flush(5.0)
+            out["siem_compliance_demo"] = seed_demo_siem_forwarding(db, data_dir, siem_fwd)
+            store.audit("system", "dev.compliance_demo", None, audit_forward=True)
+            siem_fwd.flush(5.0)
         try:
             out["demo_edm"] = seed_demo_edm(edm, g.principal.username)
         except Exception as ex:  # noqa: BLE001
