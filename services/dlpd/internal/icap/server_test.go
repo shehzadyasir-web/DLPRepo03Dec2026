@@ -1,8 +1,8 @@
 package icap
 
 import (
+	"io"
 	"net"
-	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -66,9 +66,33 @@ func reqmodHTTP(addr string, body []byte, allow204 bool) (string, error) {
 	if _, err := c.Write([]byte(msg)); err != nil {
 		return "", err
 	}
-	buf := make([]byte, 8192)
-	n, err := c.Read(buf)
-	return string(buf[:n]), err
+	return readICAPResponse(c)
+}
+
+// readICAPResponse reads the full ICAP reply (block responses are split across Write calls in the handler).
+func readICAPResponse(c net.Conn) (string, error) {
+	_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
+	var out []byte
+	buf := make([]byte, 4096)
+	for {
+		n, err := c.Read(buf)
+		if n > 0 {
+			out = append(out, buf[:n]...)
+		}
+		if err != nil {
+			if err == io.EOF {
+				return string(out), nil
+			}
+			if ne, ok := err.(net.Error); ok && ne.Timeout() && len(out) > 0 {
+				return string(out), nil
+			}
+			if len(out) > 0 {
+				return string(out), nil
+			}
+			return "", err
+		}
+		_ = c.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+	}
 }
 
 func TestREQMODAllowsWhenMonitor(t *testing.T) {
@@ -95,8 +119,7 @@ func TestREQMODAllowsWithoutPANEvenEnforce(t *testing.T) {
 }
 
 func TestREQMODBlocksPANWhenEnforce(t *testing.T) {
-	os.Setenv("DLP_ICAP_ENFORCE", "1")
-	t.Cleanup(func() { os.Unsetenv("DLP_ICAP_ENFORCE") })
+	t.Setenv("DLP_ICAP_ENFORCE", "1")
 	addr := startServer(t, []byte(icapBlockPolicy))
 	resp, err := reqmodHTTP(addr, []byte("card 4111111111111111"), true)
 	if err != nil {
