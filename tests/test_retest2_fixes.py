@@ -173,7 +173,7 @@ def test_siem_env_destination_rebind_on_reload(app, db, tmp_path, monkeypatch):
         return row["config"]["url"]
 
     assert f":{port1}" in url_for()
-    fwd.env["DLP_AUDIT_FORWARD_URL"] = f"http://127.0.0.1:{port2}/audit"
+    monkeypatch.setenv("DLP_AUDIT_FORWARD_URL", f"http://127.0.0.1:{port2}/audit")
     fwd.reload()
     assert f":{port2}" in url_for()
 
