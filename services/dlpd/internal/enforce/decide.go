@@ -17,6 +17,15 @@ type EventAttrs struct {
 	Protocol        string            `json:"protocol"`
 	EncryptionState string            `json:"encryption_state"`
 	Attributes      map[string]string `json:"attributes"`
+	ContentText     string            `json:"content_text"`
+	Findings        []string          `json:"findings"`
+}
+
+type whenClause struct {
+	Identifiers   []string `yaml:"identifiers"`
+	MinMatches    int      `yaml:"min_matches"`
+	EventTypes    []string `yaml:"event_types"`
+	NotEventTypes []string `yaml:"not_event_types"`
 }
 
 type scope struct {
@@ -28,11 +37,12 @@ type scope struct {
 }
 
 type rule struct {
-	ID       string   `yaml:"id"`
-	Enabled  *bool    `yaml:"enabled"`
-	Action   string   `yaml:"action"`
-	Channels []string `yaml:"channels"`
-	Scope    scope    `yaml:"scope"`
+	ID       string     `yaml:"id"`
+	Enabled  *bool      `yaml:"enabled"`
+	Action   string     `yaml:"action"`
+	Channels []string   `yaml:"channels"`
+	Scope    scope      `yaml:"scope"`
+	When     whenClause `yaml:"when"`
 }
 
 func (r *rule) isEnabled() bool {
@@ -44,6 +54,28 @@ func (r *rule) isEnabled() bool {
 
 type policyDoc struct {
 	Rules []rule `yaml:"rules"`
+}
+
+func findingSet(findings []string) map[string]bool {
+	m := map[string]bool{}
+	for _, f := range findings {
+		m[strings.ToLower(strings.TrimSpace(f))] = true
+	}
+	return m
+}
+
+func identifierHits(when whenClause, findings []string) int {
+	if len(when.Identifiers) == 0 {
+		return 0
+	}
+	fs := findingSet(findings)
+	n := 0
+	for _, id := range when.Identifiers {
+		if fs[strings.ToLower(id)] {
+			n++
+		}
+	}
+	return n
 }
 
 // Decide returns the strongest action among enabled rules whose scope matches (simplified Phase 1 evaluator).
@@ -65,16 +97,36 @@ func Decide(policyYAML []byte, ev EventAttrs) (action string, ruleIDs []string) 
 	dtyp := first(ev.DeviceType, attrs["device_type"])
 	prot := first(ev.Protocol, attrs["protocol"])
 	enc := first(ev.EncryptionState, attrs["encryption_state"])
+	hasContent := strings.TrimSpace(ev.ContentText) != "" || len(ev.Findings) > 0
 	for _, r := range doc.Rules {
 		if !r.isEnabled() || !channelOK(r.Channels, ev.Channel) {
 			continue
 		}
-		if len(r.Scope.EventTypes) > 0 && !contains(r.Scope.EventTypes, ev.EventType) {
+		evTypes := r.When.EventTypes
+		if len(evTypes) == 0 {
+			evTypes = r.Scope.EventTypes
+		}
+		if len(evTypes) > 0 && !contains(evTypes, ev.EventType) {
+			continue
+		}
+		if len(r.When.NotEventTypes) > 0 && contains(r.When.NotEventTypes, ev.EventType) {
 			continue
 		}
 		if !listOK(r.Scope.DataDirections, ddir) || !listOK(r.Scope.DeviceTypes, dtyp) ||
 			!listOK(r.Scope.Protocols, prot) || !listOK(r.Scope.EncryptionStates, enc) {
 			continue
+		}
+		if len(r.When.Identifiers) > 0 {
+			min := r.When.MinMatches
+			if min < 1 {
+				min = 1
+			}
+			if !hasContent {
+				continue
+			}
+			if identifierHits(r.When, ev.Findings) < min {
+				continue
+			}
 		}
 		ruleIDs = append(ruleIDs, r.ID)
 		act := strings.ToLower(strings.TrimSpace(r.Action))

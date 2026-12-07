@@ -32,6 +32,33 @@ func unescapeAlt(part string) string {
 	return strings.TrimSpace(re.ReplaceAllString(part, "$1"))
 }
 
+func branchOverlap(a, b string) bool {
+	if a == b {
+		return true
+	}
+	short, long := a, b
+	if len(short) > len(long) {
+		short, long = long, short
+	}
+	if len(short) >= len(long) || !strings.HasPrefix(long, short) {
+		return false
+	}
+	suffix := long[len(short):]
+	if suffix == short {
+		return true
+	}
+	if len(short) != 1 || suffix == "" {
+		return false
+	}
+	c := short[0]
+	for i := 0; i < len(suffix); i++ {
+		if suffix[i] != c {
+			return false
+		}
+	}
+	return true
+}
+
 func duplicateAlternation(pattern string) bool {
 	i := 0
 	n := len(pattern)
@@ -65,12 +92,17 @@ func duplicateAlternation(pattern string) bool {
 		if strings.Contains(inner, "|") {
 			parts := strings.Split(inner, "|")
 			seen := map[string]bool{}
-			for _, raw := range parts {
+			for i, raw := range parts {
 				u := unescapeAlt(raw)
 				if seen[u] {
 					return true
 				}
 				seen[u] = true
+				for j := i + 1; j < len(parts); j++ {
+					if branchOverlap(u, unescapeAlt(parts[j])) {
+						return true
+					}
+				}
 			}
 		}
 		i = j

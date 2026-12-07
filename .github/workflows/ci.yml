@@ -68,7 +68,9 @@ jobs:
         with:
           go-version-file: services/dlpd/go.mod
       - working-directory: services/dlpd
-        run: go test ./...
+        run: |
+          test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+          go test ./...
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
