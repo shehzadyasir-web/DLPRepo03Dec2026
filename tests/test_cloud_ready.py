@@ -176,11 +176,13 @@ def test_auth_config_csp_hsts_and_proxy(sso_app, idp):
 
 def test_idp_down_at_startup_static_tokens_still_work(db, tmp_path, monkeypatch):
     from dlp import app as appmod
+    monkeypatch.setenv("DLP_PYTEST_STATIC_TOKENS", "1")
     monkeypatch.setattr(appmod, "Database", lambda url: db)
     users = tmp_path / "users.yaml"
     users.write_text(yaml.safe_dump({"users": {"ops": {"roles": ["admin"], "token_sha256": token_hash("tok-ops")}}}))
     s = Settings.from_env({"DLP_OIDC_ISSUER": "http://127.0.0.1:9", "DLP_OIDC_CLIENT_ID": "c",
-                           "DLP_USERS_FILE": str(users), "DLP_DATA_DIR": str(tmp_path / "d"), "DLP_DEV_MODE": "1"})
+                           "DLP_USERS_FILE": str(users), "DLP_DATA_DIR": str(tmp_path / "d"), "DLP_DEV_MODE": "1",
+                           "DLP_PYTEST_STATIC_TOKENS": "1"})
     c = appmod.create_app("ignored://", settings=s).test_client()
     assert c.get("/api/auth/config").status_code == 503
     assert c.get("/api/me", headers={"Authorization": "Bearer tok-ops"}).status_code == 200

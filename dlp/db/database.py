@@ -269,7 +269,8 @@ class Database:
 
     def reset(self) -> None:
         """Drop all DLP tables (tests only)."""
-        tables = ["notify_outbox", "agent_request_nonces", "agent_vdi_sessions", "edm_indexes", "agent_commands",
+        tables = ["agent_silence_responses", "media_sanitization_records", "notify_outbox", "agent_request_nonces",
+                  "agent_vdi_sessions", "edm_indexes", "agent_commands",
                   "incident_screenshots", "incident_shadow_copies",
                   "incident_content", "agent_releases",
                   "enrollment_tokens", "agent_requests", "agents", "console_sessions", "console_users", "comments",

@@ -35,6 +35,7 @@ def server(tmp_path_factory):
     from conftest import USERS, CHANNEL_SCOPE
     prev_legacy = os.environ.get("DLP_LEGACY_CONSOLE")
     os.environ["DLP_LEGACY_CONSOLE"] = "1"
+    os.environ["DLP_PYTEST_STATIC_TOKENS"] = "1"
     tmp = tmp_path_factory.mktemp("e2e")
     users = {n: {"roles": r, "token_sha256": token_hash(f"tok-{n}"), **({"channels": CHANNEL_SCOPE[n]}
                                                                          if n in CHANNEL_SCOPE else {})}

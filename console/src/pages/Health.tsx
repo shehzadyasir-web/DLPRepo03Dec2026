@@ -11,6 +11,7 @@ type Health = {
   policy_service?: { available: boolean; last_error?: string };
   database?: { dialect: string; driver?: string };
   integrations?: { queue_depth?: number; durable_outbox?: boolean; siem?: boolean; webhook?: boolean; email_recipients?: number };
+  audit_forward?: { enabled?: boolean; healthy?: boolean; http?: string; syslog?: string; sent?: number; last_success_at?: string; last_error?: string };
 };
 
 export default function HealthPage({ me }: { me: Me }) {
@@ -29,6 +30,8 @@ export default function HealthPage({ me }: { me: Me }) {
   const outboxDepth = hl?.integrations?.queue_depth ?? 0;
   const outboxDetail = hl?.integrations ? `depth ${outboxDepth}` : "not configured";
   const policyOk = hl?.policy_service?.available !== false;
+  const af = hl?.audit_forward;
+  const afLabel = !af?.enabled ? "off" : af.healthy ? "healthy" : "degraded";
 
   return (
     <div>
@@ -45,6 +48,15 @@ export default function HealthPage({ me }: { me: Me }) {
           label="Agent ingest"
           value={(hl?.coverage as { policy_stale_agents?: number })?.policy_stale_agents ?? 0}
           hint={`${(hl?.coverage as { policy_stale_agents?: number })?.policy_stale_agents ?? 0} stale agents`}
+        />
+        <KpiTile
+          label="Audit forward"
+          value={afLabel}
+          hint={
+            af?.enabled
+              ? `${af.sent ?? 0} sent · last OK ${af.last_success_at || "—"}${af.last_error && !af.healthy ? ` · ${af.last_error}` : ""}`
+              : "Set DLP_AUDIT_FORWARD_URL or DLP_AUDIT_FORWARD_SYSLOG"
+          }
         />
       </div>
       {hl?.connectors && (

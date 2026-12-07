@@ -80,9 +80,17 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         cfg.users_file = Path(users_file)
     if dev_mode is not None:
         cfg.dev_mode = dev_mode
+    if os.environ.get("DLP_PYTEST_STATIC_TOKENS") == "1":
+        cfg.allow_static_human_tokens = True
     if cfg.dev_mode:
         os.environ.setdefault("DLP_DEV_MODE", "1")
-        cfg.allow_static_human_tokens = os.environ.get("DLP_ALLOW_STATIC_HUMAN_TOKENS", "1") == "1"
+        from .demo_collectors import ensure_dev_audit_collector
+
+        ensure_dev_audit_collector()
+        if os.environ.get("DLP_PYTEST_STATIC_TOKENS") == "1":
+            cfg.allow_static_human_tokens = True
+        else:
+            cfg.allow_static_human_tokens = os.environ.get("DLP_ALLOW_STATIC_HUMAN_TOKENS", "0") == "1"
         if not os.environ.get("DLP_WEBHOOK_URL") and not os.environ.get("DLP_SIEM_SYSLOG"):
             os.environ.setdefault("DLP_WEBHOOK_URL", "http://127.0.0.1:9/dlp-dev-breach-notify-stub")
     else:
@@ -120,7 +128,6 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     authn = Authenticator(directory, oidc, accounts, cfg.allow_static_human_tokens)
     dev = cfg.dev_mode
     data_dir = cfg.data_dir
-    pci = PciCompliance(store, svc, cfg, accounts, directory)
     agents = AgentService(store, cfg.data_dir, cfg.production, svc.policy_service)
     tickets = TicketService()
     authn.device = agents.authenticate_device
@@ -130,8 +137,26 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     if notify.enabled:
         svc.notifier = notify
         store.on_audit = notify.audit
+    from .audit_forward import AuditForwarder
+
+    audit_fwd = AuditForwarder.from_env()
+    _audit_notify_cb = store.on_audit
+
+    def _chain_audit(entry: dict) -> None:
+        if _audit_notify_cb is not None:
+            try:
+                _audit_notify_cb(entry)
+            except Exception:  # noqa: BLE001
+                pass
+        if audit_fwd.enabled:
+            audit_fwd.forward(entry)
+
+    if audit_fwd.enabled:
+        store.on_audit = _chain_audit
+    pci = PciCompliance(store, svc, cfg, accounts, directory, audit_forward=audit_fwd)
     app.config.update(SVC=svc, STORE=store, DIRECTORY=directory, DEV=dev, DB=db, SETTINGS=cfg, AUTHN=authn,
-                      ACCOUNTS=accounts, PCI=pci, AGENTS=agents, NOTIFIER=notify, TICKETS=tickets, EDM=edm)
+                      ACCOUNTS=accounts, PCI=pci, AGENTS=agents, NOTIFIER=notify, AUDIT_FORWARD=audit_fwd,
+                      TICKETS=tickets, EDM=edm)
 
     def compliance_reports_for(channels: list[str] | None):
         return build_compliance_reports(
@@ -785,6 +810,7 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         h = svc.health()
         h["database"] = {"dialect": db.dialect, "driver": db.driver}
         h["integrations"] = notify.status() if notify.enabled else None
+        h["audit_forward"] = audit_fwd.status()
         h["coverage"] = coverage_chips()
         return jsonify(h)
 
@@ -1392,6 +1418,18 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         out["demo_agents"] = seed_demo_agents(agents)
         if b.get("compliance_demo", True):
             out["compliance_fixup"] = seed_compliance_fixup(store, app.config.get("ACCOUNTS"))
+            from .dev_seed import (
+                seed_demo_agent_silence_playbook,
+                seed_demo_frank_ueba_warmup,
+                seed_demo_media_sanitization,
+            )
+
+            out["agent_silence_demo"] = seed_demo_agent_silence_playbook(store, agents)
+            out["media_sanitization_demo"] = seed_demo_media_sanitization(store)
+            out["ueba_frank_warmup"] = seed_demo_frank_ueba_warmup(store)
+            if audit_fwd.enabled:
+                store.audit("system", "dev.compliance_demo", None, audit_forward=True)
+                audit_fwd.flush(5.0)
         try:
             out["demo_edm"] = seed_demo_edm(edm, g.principal.username)
         except Exception as ex:  # noqa: BLE001

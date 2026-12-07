@@ -493,7 +493,7 @@ class AgentService(FleetMixin, ReleaseMixin):
         with self.db.transaction():
             # Serialize a returning device's heartbeat against opening its gap.
             lock = " FOR UPDATE" if self.db.dialect == "postgresql" else ""
-            stale = self.db.execute("SELECT host FROM agents WHERE status='active' "
+            stale = self.db.execute("SELECT agent_id, host FROM agents WHERE status='active' "
                                     "AND last_seen < ? ORDER BY host,agent_id" + lock, (cutoff,))
             if stale:
                 self.db.execute("INSERT INTO coverage_gaps(ts,connector,channel,detail) "
@@ -501,6 +501,10 @@ class AgentService(FleetMixin, ReleaseMixin):
                                 "'endpoint agent on ' || host || ' silent since ' || last_seen "
                                 "FROM agents WHERE status='active' AND last_seen < ? ON CONFLICT DO NOTHING",
                                 (utcnow(), cutoff))
+                from . import agent_silence
+
+                for row in stale:
+                    agent_silence.open_for_agent(self.db, row["agent_id"], row["host"])
             if serial and now.timestamp() - serial > POLICY_STALE_MINUTES * 60:
                 self.db.execute("INSERT INTO coverage_gaps(ts,connector,channel,detail) "
                                 "SELECT ?, 'agent-policy:' || agent_id, 'endpoint', 'agent on ' || host || "
@@ -513,7 +517,7 @@ class AgentService(FleetMixin, ReleaseMixin):
                                 "remediation='none needed' WHERE resolved_at IS NULL AND connector IN "
                                 "(SELECT 'agent-policy:' || agent_id FROM agents WHERE policy_serial >= ?)",
                                 (utcnow(), serial))
-        return [a["host"] for a in stale]
+        return [a["host"] for a in stale] if stale else []
 
     def request(self, agent_id: str, action: str, reason: str, requester: str) -> dict:
         if action not in ACTIONS:

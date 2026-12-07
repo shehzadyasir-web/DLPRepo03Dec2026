@@ -248,7 +248,7 @@ export default function OverviewPage() {
           value={kpis?.false_positive_rate != null ? Math.round(kpis.false_positive_rate * 1000) / 10 : undefined}
           suffix={kpis?.false_positive_rate != null ? "%" : undefined}
         />
-        <KpiTile label="Open incidents" value={openTotal} />
+        <KpiTile label="Open incidents (current)" value={openTotal} />
         <KpiTile label="New (24h)" value={data?.new_24h} />
       </section>
 

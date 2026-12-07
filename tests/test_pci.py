@@ -205,7 +205,7 @@ def test_pci_report_rbac_and_content(client):
     assert by["12.10.7"]["status"] == "PASS"                                  # compliance_fixup closes playbooks
     assert by["3.3.1 (discovery)"]["status"] == "PASS"
     assert by["7.2.4"]["status"] == "PASS"
-    assert by["8.4.1 / 8.4.2 / 8.5.1"]["status"] == "ACTION"                  # dev allows static test tokens
+    assert by["8.4.1 / 8.4.2 / 8.5.1"]["status"] == "ACTION"  # DLP_PYTEST_STATIC_TOKENS in conftest
     locs = {x["location"] for x in rep["discovery"]["pan_outside_cde"]}
     assert "azblob://acmestore/finance" in locs and not any("acme-cde" in l for l in locs)
     assert rep["discovery"]["sad"]["incidents"] == 2
