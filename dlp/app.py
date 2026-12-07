@@ -763,6 +763,7 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
                         "certificate). WDAC DefaultWindows would block the executables.",
             },
             "policy_stale_agents": sum(1 for a in act if a.get("policy_stale")),
+            "heartbeat_stale_agents": agent_summary(fleet)["stale"],
             "usb": {
                 "enforcement": "removed_after_write",
                 "note": "USB copies reach the stick first; the agent removes them afterwards. Pre-write "
@@ -1295,7 +1296,59 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     def agent_list():
         agents.check_stale()
         items = agents.list()
-        return jsonify(items=items, summary=agent_summary(items))
+        enriched = []
+        from . import agent_silence
+
+        for a in items:
+            ep = agent_silence.episode_open(store.db, a["agent_id"])
+            if ep:
+                a = {**a, "silence_episode": ep}
+            enriched.append(a)
+        return jsonify(items=enriched, summary=agent_summary(items))
+
+    @app.get("/api/agents/<aid>/silence")
+    @auth("agent.manage")
+    def agent_silence_get(aid: str):
+        from . import agent_silence
+
+        ep = agent_silence.episode_open(store.db, aid)
+        if not ep:
+            return jsonify(episode=None)
+        return jsonify(episode=ep, documented=agent_silence.episode_is_documented(ep))
+
+    @app.post("/api/agents/<aid>/silence/respond")
+    @auth("agent.manage", step_up=True)
+    def agent_silence_respond(aid: str):
+        from . import agent_silence
+
+        b = body()
+        disposition = str(b.get("disposition", "")).strip()
+        note = str(b.get("note", "")).strip()
+        owner = str(b.get("owner", "")).strip() or None
+        review_until = str(b.get("review_until", "")).strip() or None
+        ep = agent_silence.episode_open(store.db, aid)
+        if not ep:
+            rows = store.db.execute(
+                "SELECT host, last_seen FROM agents WHERE agent_id = ? AND status = 'active'",
+                (aid,),
+            )
+            if not rows:
+                raise ValueError("no such active agent")
+            ep = agent_silence.open_episode(
+                store.db, aid, rows[0]["host"], silent_since=str(rows[0]["last_seen"]),
+            )
+        ep = agent_silence.document_episode(
+            store.db,
+            ep["id"],
+            disposition,
+            g.principal.username,
+            note,
+            owner=owner,
+            review_until=review_until,
+            store=store,
+        )
+        agents.check_stale()
+        return jsonify(episode=ep)
 
     @app.post("/api/agents/<aid>/requests")
     @auth("agent.manage", step_up=True)

@@ -407,6 +407,9 @@ class AgentService(FleetMixin, ReleaseMixin):
         if weak:
             self._audit_tamper(host, aid, "protection_weakened", ",".join(weak))
         self.store.close_gap(f"agent:{aid}", "agent heartbeat resumed", "none needed" if not weak else "check host")
+        from . import agent_silence
+
+        agent_silence.close_episode(self.db, aid, reason="heartbeat resumed")
         cfg = self.config(device)
         row = self.db.execute("SELECT update_ring FROM agents WHERE agent_id = ?", (aid,))
         offer = self.update_for({"update_ring": row[0]["update_ring"] if row else "broad"})
@@ -487,24 +490,43 @@ class AgentService(FleetMixin, ReleaseMixin):
 
     def check_stale(self) -> list[str]:
         """Open a coverage gap for each agent silent longer than STALE_AFTER_SECONDS (PCI DSS 10.7.2)."""
+        from . import agent_silence
+
         now = _now()
         cutoff = (now - dt.timedelta(seconds=STALE_AFTER_SECONDS)).isoformat(timespec="seconds")
         serial, _ = self.policy_serial()
         with self.db.transaction():
             # Serialize a returning device's heartbeat against opening its gap.
             lock = " FOR UPDATE" if self.db.dialect == "postgresql" else ""
-            stale = self.db.execute("SELECT agent_id, host FROM agents WHERE status='active' "
-                                    "AND last_seen < ? ORDER BY host,agent_id" + lock, (cutoff,))
-            if stale:
-                self.db.execute("INSERT INTO coverage_gaps(ts,connector,channel,detail) "
-                                "SELECT ?, 'agent:' || agent_id, 'endpoint', "
-                                "'endpoint agent on ' || host || ' silent since ' || last_seen "
-                                "FROM agents WHERE status='active' AND last_seen < ? ON CONFLICT DO NOTHING",
-                                (utcnow(), cutoff))
-                from . import agent_silence
-
-                for row in stale:
-                    agent_silence.open_for_agent(self.db, row["agent_id"], row["host"])
+            stale = self.db.execute(
+                "SELECT agent_id, host, last_seen FROM agents WHERE status='active' "
+                "AND last_seen < ? ORDER BY host,agent_id" + lock,
+                (cutoff,),
+            )
+            for row in stale or []:
+                aid, host = row["agent_id"], row["host"]
+                ep = agent_silence.episode_open(self.db, aid)
+                if ep and agent_silence.review_expired(ep):
+                    agent_silence.close_episode(self.db, aid, reason="accepted-risk review expired")
+                    ep = None
+                if ep is None:
+                    ep = agent_silence.open_episode(
+                        self.db, aid, host, silent_since=str(row["last_seen"]),
+                    )
+                if agent_silence.episode_blocks_controls(self.db, aid):
+                    continue
+                ts = utcnow()
+                self.db.execute(
+                    "INSERT INTO coverage_gaps(ts,connector,channel,detail) VALUES (?,?,?,?) "
+                    "ON CONFLICT DO NOTHING",
+                    (
+                        ts,
+                        f"agent:{aid}",
+                        "endpoint",
+                        f"endpoint agent on {host} silent since {row['last_seen']}",
+                    ),
+                )
+                agent_silence.open_for_agent(self.db, aid, host)
             if serial and now.timestamp() - serial > POLICY_STALE_MINUTES * 60:
                 self.db.execute("INSERT INTO coverage_gaps(ts,connector,channel,detail) "
                                 "SELECT ?, 'agent-policy:' || agent_id, 'endpoint', 'agent on ' || host || "
@@ -575,9 +597,14 @@ def _endpoint():
     return Channel.ENDPOINT
 
 
+def count_heartbeat_stale(agents: list[dict]) -> int:
+    """Agents with active status and last_seen older than STALE_AFTER_SECONDS."""
+    return sum(1 for a in agents if a.get("status") == "active" and a.get("stale"))
+
+
 def summarize(agents: list[dict]) -> dict[str, Any]:
     act = [a for a in agents if a["status"] == "active"]
-    stale_n = sum(1 for a in act if a["stale"])
+    stale_n = count_heartbeat_stale(agents)
     return {"total": len(agents), "active": len(act), "stale": stale_n, "healthy": len(act) - stale_n,
             "policy_stale": sum(1 for a in act if a["policy_stale"]),
             "shared_token": sum(1 for a in act if a.get("auth_method") != "device_credential"),

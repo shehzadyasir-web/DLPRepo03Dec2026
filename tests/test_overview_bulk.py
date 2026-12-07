@@ -1,6 +1,16 @@
 """Console home page (/api/overview) and bulk incident actions (/api/incidents/bulk)."""
 from __future__ import annotations
 
+import datetime as dt
+
+
+def _overview_window_items(items: list[dict], days: int = 14) -> list[dict]:
+    """Match store.Store.overview: counts use created_at within the last ``days`` calendar days."""
+    now = dt.datetime.now(dt.timezone.utc)
+    start = (now - dt.timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    cutoff = start.isoformat(timespec="seconds")
+    return [i for i in items if i["created_at"] >= cutoff]
+
 
 def load(client, H):
     assert client.post("/api/dev/load-fixtures", headers=H("sam")).status_code == 200
@@ -27,7 +37,7 @@ def test_overview_counts_match_the_incident_list(client, H):
 def test_overview_splits_pc_outcomes_from_unverified_gateway(client, H):
     load(client, H)
     o = client.get("/api/overview", headers=H("sam")).json
-    allinc = items(client, H)
+    allinc = _overview_window_items(items(client, H))
     pc_keys = ("blocked", "removed_after_write", "completed")
     pc = [i for i in allinc if i["outcome"] in pc_keys]
     gw = [i for i in allinc if i["outcome"] == "not_verified"]

@@ -4,6 +4,16 @@ import KpiTile from "../components/KpiTile";
 import { fmtTs, relativeTime } from "../lib/format";
 import { Incident, api } from "../api";
 
+type SilenceEpisode = {
+  id: string;
+  disposition?: string;
+  owner?: string;
+  notes?: string;
+  review_until?: string;
+  opened_at?: string;
+  silent_since?: string;
+};
+
 type Agent = {
   agent_id: string;
   host: string;
@@ -19,6 +29,7 @@ type Agent = {
   user?: string;
   device_group?: string | null;
   update_ring?: string | null;
+  silence_episode?: SilenceEpisode;
 };
 
 type AgentsResp = {
@@ -85,6 +96,37 @@ export default function AgentsPage() {
       reload();
     } catch (e) {
       setErr(e instanceof Error ? e.message : "ring update failed");
+    }
+  };
+
+  const respondSilence = async (aid: string, disposition: string) => {
+    const note = window.prompt(
+      `Notes for silence response (${disposition}, min 10 characters):`,
+    );
+    if (!note || note.trim().length < 10) return;
+    let owner: string | undefined;
+    let reviewUntil: string | undefined;
+    if (disposition === "accept_risk") {
+      owner = window.prompt("Owner for accepted risk (required):") || undefined;
+      if (!owner?.trim()) return;
+      const days = window.prompt("Review in how many days? (default 30):", "30");
+      const d = parseInt(days || "30", 10);
+      reviewUntil = new Date(Date.now() + d * 86400000).toISOString();
+    }
+    setErr("");
+    try {
+      await api(`/api/agents/${encodeURIComponent(aid)}/silence/respond`, {
+        method: "POST",
+        body: JSON.stringify({
+          disposition,
+          note: note.trim(),
+          owner: owner?.trim(),
+          review_until: reviewUntil,
+        }),
+      });
+      reload();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "silence response failed");
     }
   };
 
@@ -174,7 +216,39 @@ export default function AgentsPage() {
             <dt>Last check-in</dt><dd>{relativeTime(selected.last_seen)}</dd>
             <dt>Channels</dt><dd>{selected.channels ? Object.keys(selected.channels).join(", ") : "endpoint"}</dd>
             <dt>Tamper events</dt><dd>{selected.tamper_count ?? 0}</dd>
+            {selected.stale && (
+              <>
+                <dt>Silence episode</dt>
+                <dd>
+                  {selected.silence_episode ? (
+                    <span className="muted">
+                      {selected.silence_episode.id}
+                      {selected.silence_episode.disposition
+                        ? ` · ${selected.silence_episode.disposition}`
+                        : " · undocumented"}
+                    </span>
+                  ) : (
+                    <span className="muted">No episode yet — run check or respond below.</span>
+                  )}
+                </dd>
+              </>
+            )}
           </dl>
+          {selected.stale && (
+            <div style={{ marginBottom: 16 }}>
+              <h4 className="card-title">Silence response</h4>
+              <p className="muted" style={{ fontSize: 13 }}>
+                Document why this endpoint is still silent (PCI 5.3.5). Requires MFA step-up.
+              </p>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {(["acknowledge", "investigate", "resolve", "accept_risk"] as const).map((d) => (
+                  <button key={d} type="button" className="secondary" onClick={() => respondSilence(selected.agent_id, d)}>
+                    {d.replace("_", " ")}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <h4 className="card-title">Recent incidents</h4>
           <ul className="tight">
             {recent.map((i) => <li key={i.id}><code>{i.id}</code> · {i.severity} · {relativeTime(i.created_at)}</li>)}
