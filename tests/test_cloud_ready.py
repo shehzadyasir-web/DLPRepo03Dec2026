@@ -214,8 +214,8 @@ def replica(url: str, key: bytes, shared_db: Database | None = None) -> DlpServi
 
 
 def test_connector_state_and_buffer_shared_between_replicas(db, svc):
-    key = svc.store._fernet._fernets[0]._signing_key + svc.store._fernet._fernets[0]._encryption_key
-    other = replica(db.url, base64.urlsafe_b64encode(key), shared_db=db)
+    key = svc.store.replica_evidence_keys()[0]
+    other = replica(db.url, key, shared_db=db)
     svc.set_connector_available(Channel.CLOUD, False, principal("sam"), "maintenance")
     from test_cloud_channel import lines
     out = other.ingest(Channel.CLOUD, lines({"C-009"}), principal("svc"))             # replica B sees A's state
@@ -232,8 +232,8 @@ def test_concurrent_replay_processes_each_batch_once(db, svc):
         svc.ingest(Channel.CLOUD, ev(id=f"R-{i}", source="s3", operation="exposure_change", bucket=f"acme-{i}",
                                      public=True), principal("svc"))
     svc.store.set_connector_state("cloud-apis", "cloud", True, "", "test")
-    key = svc.store._fernet._fernets[0]._signing_key + svc.store._fernet._fernets[0]._encryption_key
-    workers = [replica(db.url, base64.urlsafe_b64encode(key), shared_db=db) for _ in range(3)]
+    key = svc.store.replica_evidence_keys()[0]
+    workers = [replica(db.url, key, shared_db=db) for _ in range(3)]
     results, errors = [], []
 
     def run(w):
@@ -280,8 +280,7 @@ def test_concurrent_schema_install_and_audit_appends(db):
 def test_evidence_key_rotation(db, svc):
     from test_cloud_channel import lines
     iid = svc.ingest(Channel.CLOUD, lines({"C-010"}), principal("svc"))["incidents"][0]
-    old = svc.store._fernet._fernets[0]
-    k1 = base64.urlsafe_b64encode(old._signing_key + old._encryption_key)
+    k1 = svc.store.replica_evidence_keys()[0]
     k2 = Fernet.generate_key()
     both = Store(db, [k2, k1])
     assert "411111******1111" in json.dumps(both.reveal(iid))
@@ -335,8 +334,7 @@ def test_migration_adds_cloud_channel_and_keeps_data(db, svc):
         db.execute("INSERT INTO incidents (dedup_key, created_at, event_ts, channel, source, event_type, severity, "
                    "desired_action, effective_action, mode, visibility, rules, summary, notes, retention_until, "
                    "updated_at) VALUES ('x','t','t','cloud','s','e','low','alert','alert','monitor','content','[]','{}','[]','t','t')")
-    store = Store(db, svc.store._fernet._fernets[0]._signing_key and [base64.urlsafe_b64encode(
-        svc.store._fernet._fernets[0]._signing_key + svc.store._fernet._fernets[0]._encryption_key)])
+    store = Store(db, svc.store.replica_evidence_keys())
     s2 = DlpService(store, ROOT / "policies", ROOT / "fixtures")
     from test_cloud_channel import lines
     assert s2.ingest(Channel.CLOUD, lines({"C-009"}), principal("svc"))["incidents"]   # cloud accepted now

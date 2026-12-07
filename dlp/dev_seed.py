@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+from pathlib import Path
 
 import yaml
 
@@ -196,22 +197,17 @@ def seed_demo_media_sanitization(store) -> int:
             actor="system",
             demo=True,
             notes=f"[DEMO] {note}",
+            store=store,
         )
     store.audit("system", "media.sanitization.seed", None, rows=len(demos))
     return len(demos)
 
 
-def seed_demo_siem_forwarding(db, data_dir, siem_fwd) -> dict:
-    """File collector destination + immediate delivery so PCI 10.3.3 shows recent success."""
-    from pathlib import Path
-
+def rebind_demo_siem_collector(db, data_dir, siem_fwd) -> str | None:
+    """In dev, point the demo file collector at the current data dir (survives restarts / port moves)."""
     from .siem import config_store
 
     path = Path(data_dir) / "siem-compliance-demo.jsonl"
-    try:
-        path.unlink(missing_ok=True)
-    except OSError:
-        pass
     config_store.upsert_destination(
         db,
         "demo-compliance-file",
@@ -226,6 +222,19 @@ def seed_demo_siem_forwarding(db, data_dir, siem_fwd) -> dict:
         enabled=True,
     )
     siem_fwd.reload()
+    return str(path)
+
+
+def seed_demo_siem_forwarding(db, data_dir, siem_fwd) -> dict:
+    """File collector destination + immediate delivery so PCI 10.3.3 shows recent success."""
+    from pathlib import Path
+
+    path = Path(rebind_demo_siem_collector(db, data_dir, siem_fwd) or "")
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
+    path = Path(rebind_demo_siem_collector(db, data_dir, siem_fwd) or path)
     siem_fwd.emit_audit({
         "ts": utcnow(),
         "actor": "system",
@@ -240,33 +249,10 @@ def seed_demo_siem_forwarding(db, data_dir, siem_fwd) -> dict:
 
 
 def seed_demo_frank_ueba_warmup(store) -> int:
-    """Give frank@acme.example incidents on 14 distinct days so UEBA clears cold-start."""
-    frank = "frank@acme.example"
-    base = dt.datetime.now(dt.timezone.utc)
-    n = 0
-    enc = store._fernet.encrypt(b"{}").decode()
-    summary = json.dumps({"host": "WS-FRANK-01", "channel": "endpoint"})
-    # Distinct calendar days within the UEBA 30-day window; completed PC outcomes avoid overview gateway drift.
-    for day in range(1, 15):
-        ts = (base - dt.timedelta(days=day, hours=10 + (day % 3))).isoformat(timespec="seconds")
-        dedup = f"demo-frank-ueba-day-{day}"
-        store.db.execute(
-            "INSERT INTO incidents(dedup_key,created_at,event_ts,channel,source,event_type,severity,user_id,"
-            "destination,desired_action,effective_action,mode,simulated,visibility,rules,summary,notes,"
-            "evidence_enc,policy_version,retention_until,updated_at,compliance,checklist,has_pan,has_sad,"
-            "pan_shredded_at,outcome,outcome_detail,offline,agent_policy_version) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
-            "ON CONFLICT (dedup_key) DO UPDATE SET user_id=excluded.user_id, created_at=excluded.created_at, "
-            "event_ts=excluded.event_ts, outcome=excluded.outcome",
-            (
-                dedup, ts, ts, "endpoint", "demo-fixtures", "file_copy", "low", frank,
-                f"E:/documents/day-{day}.txt", "allow", "allow", "monitor", True, "content",
-                "[]", summary, "[]", enc, 1, ts, ts, "[]", "[]", False, False, None,
-                "completed", None, False, None,
-            ),
-        )
-        n += 1
-    return n
+    """Give frank@acme.example 14 distinct activity days (not purge-eligible incidents)."""
+    from .ueba_activity import seed_user_days
+
+    return seed_user_days(store.db, "frank@acme.example", range(1, 15))
 
 
 def seed_demo_edm(edm, actor: str = "dev-fixtures") -> dict:
@@ -316,6 +302,22 @@ def seed_demo_policy(svc, store) -> dict:
         raw.setdefault("channels", {})[ch_key] = ch
     refs = list(dict.fromkeys([*(raw.get("custom_rule_refs") or []), *rule_ids]))
     raw["custom_rule_refs"] = refs
+    raw.setdefault("identifiers", {})
+    raw["identifiers"].setdefault("crypto_wallet", {"detector": "crypto_wallet"})
+    raw["identifiers"].setdefault("github_token", {"detector": "github_token"})
+    rules = list(raw.get("rules") or [])
+    if not any(isinstance(r, dict) and r.get("id") == "R-DEMO-CRYPTO" for r in rules):
+        rules.append({
+            "id": "R-DEMO-CRYPTO",
+            "name": "Demo crypto wallet addresses",
+            "severity": "high",
+            "action": "alert",
+            "channels": ["network", "email", "endpoint", "cloud"],
+            "when": {"identifiers": ["crypto_wallet"], "min_matches": 1},
+            "enabled": True,
+            "description": "DEV: surface crypto wallet detector in demo policy",
+        })
+    raw["rules"] = rules
     yaml_text = yaml.safe_dump(raw, sort_keys=False)
     v = svc.submit_draft(yaml_text, author, "DEV: enable search/shadow + demo custom rules")
     test = svc.test_version(v, author)

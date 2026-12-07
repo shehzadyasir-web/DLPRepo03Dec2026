@@ -9,13 +9,18 @@ export function setToken(t: string | null) {
   else sessionStorage.removeItem(TOKEN_KEY);
 }
 
-export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function api<T>(path: string, init: RequestInit = {}, retried = false): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set("Content-Type", "application/json");
   const token = getToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
   const res = await fetch(path, { ...init, headers });
   const body = await res.json().catch(() => ({}));
+  if (res.status === 401 && (body as { error?: string }).error === "step_up_required" && !retried) {
+    const { stepUp } = await import("./lib/stepUp");
+    await stepUp(((body as { method?: string }).method === "sso" ? "sso" : "totp") as "totp" | "sso");
+    return api<T>(path, init, true);
+  }
   if (!res.ok) throw new Error((body as { error?: string }).error || res.statusText);
   return body as T;
 }

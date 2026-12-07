@@ -174,6 +174,7 @@ class Store:
         """`key` may be a list: the first key encrypts, every key decrypts (zero-downtime key rotation)."""
         self.db = db
         keys = key if isinstance(key, list) else [key]
+        self._evidence_keys = list(keys)
         self._fernet = MultiFernet([Fernet(k) for k in keys])
         # keyed cryptographic hash for PAN correlation (PCI DSS 3.5.1.1): HMAC-SHA256 with a key derived from
         # the primary evidence key, so a hash cannot be brute-forced without the secret
@@ -181,6 +182,10 @@ class Store:
         self.retention_days = {**DEFAULT_RETENTION_DAYS, **(retention_days or {})}
         self.on_audit = None   # optional callback(entry) after each audit write (SIEM forwarding)
         db.install_schema()
+
+    def replica_evidence_keys(self) -> list[bytes]:
+        """Keys for another Store instance on the same database (tests / multi-replica)."""
+        return list(self._evidence_keys)
 
     def _json_param(self, v: Any) -> Any:
         # PostgreSQL columns are JSONB (driver sends JSON text, server types it); SQLite stores TEXT.

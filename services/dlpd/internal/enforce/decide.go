@@ -10,13 +10,13 @@ import (
 
 // EventAttrs mirrors ingest attributes used by Phase 1 scope fields.
 type EventAttrs struct {
-	Channel          string            `json:"channel"`
-	EventType        string            `json:"event_type"`
-	DataDirection    string            `json:"data_direction"`
-	DeviceType       string            `json:"device_type"`
-	Protocol         string            `json:"protocol"`
-	EncryptionState  string            `json:"encryption_state"`
-	Attributes       map[string]string `json:"attributes"`
+	Channel         string            `json:"channel"`
+	EventType       string            `json:"event_type"`
+	DataDirection   string            `json:"data_direction"`
+	DeviceType      string            `json:"device_type"`
+	Protocol        string            `json:"protocol"`
+	EncryptionState string            `json:"encryption_state"`
+	Attributes      map[string]string `json:"attributes"`
 }
 
 type scope struct {
@@ -28,11 +28,18 @@ type scope struct {
 }
 
 type rule struct {
-	ID       string `yaml:"id"`
-	Enabled  bool   `yaml:"enabled"`
-	Action   string `yaml:"action"`
+	ID       string   `yaml:"id"`
+	Enabled  *bool    `yaml:"enabled"`
+	Action   string   `yaml:"action"`
 	Channels []string `yaml:"channels"`
-	Scope    scope  `yaml:"scope"`
+	Scope    scope    `yaml:"scope"`
+}
+
+func (r *rule) isEnabled() bool {
+	if r.Enabled == nil {
+		return true
+	}
+	return *r.Enabled
 }
 
 type policyDoc struct {
@@ -45,7 +52,10 @@ func Decide(policyYAML []byte, ev EventAttrs) (action string, ruleIDs []string) 
 	if err := yaml.Unmarshal(policyYAML, &doc); err != nil {
 		return "allow", nil
 	}
-	rank := map[string]int{"allow": 0, "alert": 1, "warn": 2, "justify": 3, "block_override": 4, "quarantine": 5, "block": 6}
+	rank := map[string]int{
+		"allow": 0, "monitor": 0,
+		"alert": 1, "warn": 2, "justify": 3, "block_override": 4, "quarantine": 5, "block": 6,
+	}
 	best := "allow"
 	attrs := ev.Attributes
 	if attrs == nil {
@@ -56,7 +66,7 @@ func Decide(policyYAML []byte, ev EventAttrs) (action string, ruleIDs []string) 
 	prot := first(ev.Protocol, attrs["protocol"])
 	enc := first(ev.EncryptionState, attrs["encryption_state"])
 	for _, r := range doc.Rules {
-		if !r.Enabled || !channelOK(r.Channels, ev.Channel) {
+		if !r.isEnabled() || !channelOK(r.Channels, ev.Channel) {
 			continue
 		}
 		if len(r.Scope.EventTypes) > 0 && !contains(r.Scope.EventTypes, ev.EventType) {
@@ -67,8 +77,12 @@ func Decide(policyYAML []byte, ev EventAttrs) (action string, ruleIDs []string) 
 			continue
 		}
 		ruleIDs = append(ruleIDs, r.ID)
-		if rank[r.Action] > rank[best] {
-			best = r.Action
+		act := strings.ToLower(strings.TrimSpace(r.Action))
+		if act == "monitor" {
+			act = "allow"
+		}
+		if rank[act] > rank[best] {
+			best = act
 		}
 	}
 	return best, ruleIDs
@@ -127,7 +141,7 @@ func Enrich(ev *EventAttrs) {
 		set(&ev.DeviceType, "usb_mass_storage")
 		set(&ev.Protocol, "usb")
 		set(&ev.DataDirection, "outbound")
-	case "browser_upload", "browser_paste", "browser_form", "ai_prompt":
+	case "http_upload", "browser_upload", "browser_paste", "browser_form", "ai_prompt":
 		set(&ev.Protocol, "https")
 		set(&ev.DeviceType, "browser")
 		set(&ev.DataDirection, "outbound")
