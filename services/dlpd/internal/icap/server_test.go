@@ -3,6 +3,8 @@ package icap
 import (
 	"io"
 	"net"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -11,13 +13,31 @@ import (
 
 const icapBlockPolicy = `
 rules:
-  - id: R-NET-BLOCK
+  - id: R-PCI-001
     enabled: true
     action: block
     channels: [network]
+    when: {identifiers: [pci_card, credit_card], min_matches: 1}
     scope:
       protocols: [https]
+      external_only: true
 `
+
+func repoPolicy(t *testing.T, name string) []byte {
+	t.Helper()
+	for _, rel := range []string{
+		filepath.Join("..", "..", "..", "..", "policies", name),
+		filepath.Join("..", "..", "..", "policies", name),
+		filepath.Join("..", "..", "policies", name),
+	} {
+		b, err := os.ReadFile(rel)
+		if err == nil {
+			return b
+		}
+	}
+	t.Skip("policies dir not found in checkout")
+	return nil
+}
 
 func startServer(t *testing.T, policy []byte) string {
 	t.Helper()
@@ -120,7 +140,8 @@ func TestREQMODAllowsWithoutPANEvenEnforce(t *testing.T) {
 
 func TestREQMODBlocksPANWhenEnforce(t *testing.T) {
 	t.Setenv("DLP_ICAP_ENFORCE", "1")
-	addr := startServer(t, []byte(icapBlockPolicy))
+	pol := repoPolicy(t, "default.yaml")
+	addr := startServer(t, pol)
 	resp, err := reqmodHTTP(addr, []byte("card 4111111111111111"), true)
 	if err != nil {
 		t.Fatal(err)

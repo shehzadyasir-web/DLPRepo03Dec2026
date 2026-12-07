@@ -28,6 +28,21 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
+_DLPD_PROCS: list = []
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _cleanup_dlpd_procs():
+    yield
+    for proc in _DLPD_PROCS:
+        try:
+            proc.kill()
+            proc.wait(timeout=3)
+        except Exception:  # noqa: BLE001
+            pass
+    _DLPD_PROCS.clear()
+
+
 @pytest.fixture
 def dlpd_url(db, users_file, tmp_path):
     if shutil.which("go") is None:
@@ -58,8 +73,10 @@ def dlpd_url(db, users_file, tmp_path):
     else:
         proc.kill()
         pytest.skip("dlpd failed to start")
+    _DLPD_PROCS.append(proc)
     yield base
     proc.kill()
+    _DLPD_PROCS.remove(proc)
 
 
 def _get(base: str, path: str, headers: dict) -> dict:

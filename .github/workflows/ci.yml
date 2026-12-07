@@ -71,6 +71,14 @@ jobs:
         run: |
           test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
           go test ./...
+      - name: ICAP Squid REQMOD parity matrix
+        run: |
+          sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq squid
+          pip install -r requirements-lock.txt
+          export DLP_ICAP_SQUID_E2E=1
+          export DLP_ICAP_E2E_POLICY="$PWD/policies/default.yaml"
+          bash scripts/icap-squid-e2e.sh | tee /tmp/icap-squid-matrix.log
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"

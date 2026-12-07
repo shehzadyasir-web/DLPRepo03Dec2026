@@ -19,6 +19,8 @@ type EventAttrs struct {
 	Attributes      map[string]string `json:"attributes"`
 	ContentText     string            `json:"content_text"`
 	Findings        []string          `json:"findings"`
+	Visibility      string            `json:"visibility"`
+	BytesOut        int               `json:"bytes_out"`
 }
 
 type whenClause struct {
@@ -26,6 +28,8 @@ type whenClause struct {
 	MinMatches    int      `yaml:"min_matches"`
 	EventTypes    []string `yaml:"event_types"`
 	NotEventTypes []string `yaml:"not_event_types"`
+	Visibility    string   `yaml:"visibility"`
+	BytesOutGt    *int     `yaml:"bytes_out_gt"`
 }
 
 type scope struct {
@@ -34,6 +38,7 @@ type scope struct {
 	Protocols        []string `yaml:"protocols"`
 	EncryptionStates []string `yaml:"encryption_states"`
 	EventTypes       []string `yaml:"event_types"`
+	ExternalOnly     bool     `yaml:"external_only"`
 }
 
 type rule struct {
@@ -97,7 +102,9 @@ func Decide(policyYAML []byte, ev EventAttrs) (action string, ruleIDs []string) 
 	dtyp := first(ev.DeviceType, attrs["device_type"])
 	prot := first(ev.Protocol, attrs["protocol"])
 	enc := first(ev.EncryptionState, attrs["encryption_state"])
-	hasContent := strings.TrimSpace(ev.ContentText) != "" || len(ev.Findings) > 0
+	findings := ResolveFindings(ev)
+	hasContent := strings.TrimSpace(ev.ContentText) != "" || len(findings) > 0
+	vis := strings.ToLower(strings.TrimSpace(ev.Visibility))
 	for _, r := range doc.Rules {
 		if !r.isEnabled() || !channelOK(r.Channels, ev.Channel) {
 			continue
@@ -116,6 +123,17 @@ func Decide(policyYAML []byte, ev EventAttrs) (action string, ruleIDs []string) 
 			!listOK(r.Scope.Protocols, prot) || !listOK(r.Scope.EncryptionStates, enc) {
 			continue
 		}
+		if r.Scope.ExternalOnly && !externalDestination(ev) {
+			continue
+		}
+		if w := strings.ToLower(strings.TrimSpace(r.When.Visibility)); w != "" {
+			if vis != w {
+				continue
+			}
+		}
+		if r.When.BytesOutGt != nil && ev.BytesOut <= *r.When.BytesOutGt {
+			continue
+		}
 		if len(r.When.Identifiers) > 0 {
 			min := r.When.MinMatches
 			if min < 1 {
@@ -124,7 +142,7 @@ func Decide(policyYAML []byte, ev EventAttrs) (action string, ruleIDs []string) 
 			if !hasContent {
 				continue
 			}
-			if identifierHits(r.When, ev.Findings) < min {
+			if identifierHits(r.When, findings) < min {
 				continue
 			}
 		}
@@ -184,6 +202,23 @@ func first(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+func externalDestination(ev EventAttrs) bool {
+	url := ""
+	if ev.Attributes != nil {
+		url = ev.Attributes["url"]
+	}
+	if url == "" {
+		return true
+	}
+	low := strings.ToLower(url)
+	for _, hint := range []string{"acme.example", "corp.acme.example", "127.0.0.1", "localhost"} {
+		if strings.Contains(low, hint) {
+			return false
+		}
+	}
+	return true
 }
 
 // Enrich sets default scope attrs per channel (matches dlp/event_scope.py).

@@ -7,7 +7,7 @@ import { can } from "../lib/perm";
 
 type Health = {
   coverage?: Record<string, unknown>;
-  connectors?: { connector: string; channel: string; available: boolean; detail?: string; last_event_at?: string; buffered_batches?: number }[];
+  connectors?: { connector: string; channel: string; available: boolean; degraded?: boolean; detail?: string; last_event_at?: string; buffered_batches?: number }[];
   policy_service?: { available: boolean; last_error?: string };
   database?: { dialect: string; driver?: string };
   integrations?: { queue_depth?: number; durable_outbox?: boolean; siem?: boolean; webhook?: boolean; email_recipients?: number };
@@ -111,7 +111,7 @@ export default function HealthPage({ me }: { me: Me }) {
                 <tr key={x.connector + x.channel}>
                   <td>{x.connector}</td>
                   <td>{x.channel}</td>
-                  <td><span className={`pill ${x.available ? "status-active" : "critical"}`}>{x.available ? "healthy" : x.detail || "degraded"}</span></td>
+                  <td><span className={`pill ${!x.available ? "critical" : x.degraded ? "status-degraded" : "status-active"}`}>{!x.available ? (x.detail || "unavailable") : x.degraded ? "degraded" : "healthy"}</span></td>
                   <td className="muted">{fmtTs(x.last_event_at)}</td>
                   <td>{x.buffered_batches ?? "—"}</td>
                   {can(me, "connector.manage") ? (

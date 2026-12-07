@@ -9,6 +9,7 @@ import (
 )
 
 func TestRegisterSPA(t *testing.T) {
+	t.Setenv("DLP_LEGACY_CONSOLE", "0")
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<html><body id=root></body></html>"), 0o644); err != nil {
 		t.Fatal(err)

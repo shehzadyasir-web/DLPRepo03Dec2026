@@ -216,6 +216,15 @@ class Database:
             self._sqlite_add_columns(self.SQLITE_V11)
             self._sqlite_add_columns(self.SQLITE_V12)
             self._sqlite_add_columns(self.SQLITE_V13)
+            self._sqlite_add_columns(self.SQLITE_V14)
+            if self.dialect == "postgresql":
+                self.execute(
+                    "UPDATE agents SET demo_fleet = TRUE WHERE demo_fleet = FALSE AND protection LIKE '%demo_fleet%'",
+                )
+            else:
+                self.execute(
+                    "UPDATE agents SET demo_fleet = 1 WHERE demo_fleet = 0 AND protection LIKE '%demo_fleet%'",
+                )
         self.search_indexes, self.optional_error = False, None
         if self.dialect == "postgresql":
             try:
@@ -243,6 +252,7 @@ class Database:
     SQLITE_V12 = {"agents": {"run_mode": "TEXT"}}
     SQLITE_V13 = {"agents": {"vdi_golden_image": "TEXT", "vdi_session_id": "TEXT"},
                   "enrollment_tokens": {"vdi_golden_image": "TEXT"}}
+    SQLITE_V14 = {"agents": {"demo_fleet": "INTEGER NOT NULL DEFAULT 0"}}
     SQLITE_V8 = {"incidents": {"outcome": "TEXT NOT NULL DEFAULT 'not_verified'", "outcome_detail": "TEXT",
                                "offline": "INTEGER NOT NULL DEFAULT 0", "agent_policy_version": "TEXT"}}
 

@@ -34,8 +34,10 @@ class DemoHeartbeatService:
         if not self._enabled:
             return 0
         now = utcnow()
+        fleet = "demo_fleet IS TRUE" if self._agents.db.dialect == "postgresql" else "demo_fleet = 1"
         rows = self._agents.db.execute(
-            "SELECT agent_id, host, protection FROM agents WHERE status = 'active' ORDER BY agent_id",
+            f"SELECT agent_id, host, os, arch, version, protection, demo_fleet FROM agents "
+            f"WHERE status = 'active' AND {fleet} ORDER BY agent_id",
         )
         n = 0
         for r in rows or []:
@@ -46,18 +48,20 @@ class DemoHeartbeatService:
                 prot = json.loads(r.get("protection") or "{}")
             except (json.JSONDecodeError, TypeError):
                 prot = {}
-            if not prot.get("demo_fleet"):
-                continue
+            prot = {**prot, "demo_fleet": True, "service_protected": True, "demo_simulated_heartbeat": True}
             host = r["host"]
+            osn = str(r.get("os") or "windows")
+            arch = str(r.get("arch") or "amd64")
+            ver = str(r.get("version") or "1.2.0-demo")
             self._agents.heartbeat({
                 "agent_id": aid,
                 "host": host,
-                "os": "windows",
-                "arch": "amd64",
-                "version": "1.2.0-demo",
+                "os": osn,
+                "arch": arch,
+                "version": ver,
                 "user": f"demo@{host.lower()}",
                 "queue_depth": 0,
-                "protection": {"service_protected": True, "demo_simulated_heartbeat": True},
+                "protection": prot,
                 "run_mode": "installed-service",
                 "policy": {"serial": 12, "version": "42", "fetched_at": now},
             }, "demo-heartbeat-sim")

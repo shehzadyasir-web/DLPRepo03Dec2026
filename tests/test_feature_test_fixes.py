@@ -18,6 +18,13 @@ def test_redos_alternation_overlap_rejected():
         custom_rules.validate_pattern(r"(a|a)*$")
 
 
+def test_redos_optional_alternation_quantifier_rejected():
+    with pytest.raises(PolicyError, match="alternation|unsafe"):
+        custom_rules.validate_pattern(r"(a|a?)+$")
+    with pytest.raises(PolicyError, match="alternation|unsafe"):
+        custom_rules.validate_pattern(r"(\w|\d)*$")
+
+
 def test_redos_probe_does_not_block_healthz_thread(app, client):
     bad = {"id": "CUST-REDOS", "name": "x", "rule_type": "regex", "severity": "low", "action": "alert",
            "channels": ["email"], "spec": {"pattern": r"(a|a)*$"}}
