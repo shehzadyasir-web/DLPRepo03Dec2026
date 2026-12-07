@@ -85,27 +85,31 @@ def test_media_sanitization_cli_audited(store, svc, monkeypatch):
 
 
 def test_compliance_pci_stable_30m_fake_clock(app, client, monkeypatch):
+    from dlp.agents import summarize
+
     client.post("/api/dev/load-fixtures", headers=H("sam"))
-    r1 = client.get("/api/compliance/pci", headers=H("sam")).json
-    rate1 = (r1.get("summary") or {}).get("pass_rate_pct", r1.get("pass_rate_pct"))
     base = dt.datetime(2026, 12, 7, 12, 0, tzinfo=dt.timezone.utc)
     hb = app.config.get("DEMO_HEARTBEAT")
     agents = app.config["AGENTS"]
 
     def tick_at(t: dt.datetime) -> None:
         iso = t.isoformat(timespec="seconds")
+        monkeypatch.setattr("dlp.agents._now", lambda t=t: t)
         monkeypatch.setattr("dlp.agents.utcnow", lambda iso=iso: iso)
         monkeypatch.setattr("dlp.store.utcnow", lambda iso=iso: iso)
+        monkeypatch.setattr("dlp.demo_heartbeat.utcnow", lambda iso=iso: iso)
         if hb:
             hb.tick()
         agents.check_stale()
 
-    for mins in range(5, 36, 5):
+    for mins in range(0, 36, 5):
         tick_at(base + dt.timedelta(minutes=mins))
-    r2 = client.get("/api/compliance/pci", headers=H("sam")).json
-    rate2 = (r2.get("summary") or {}).get("pass_rate_pct", r2.get("pass_rate_pct"))
-    assert rate1 is not None and rate2 is not None
-    assert abs(float(rate1) - float(rate2)) < 3.0
+        assert summarize(agents.list())["stale"] == 1
+    pci = client.get("/api/compliance/pci", headers=H("sam")).json
+    agent_controls = [
+        c for c in pci.get("controls", []) if str(c.get("requirement", "")).startswith("10.7")
+    ]
+    assert agent_controls and all(c.get("status") != "FAIL" for c in agent_controls)
 
 
 def test_media_sanitization_create_audited(app, client):
