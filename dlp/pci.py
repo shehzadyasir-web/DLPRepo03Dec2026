@@ -182,19 +182,23 @@ class PciCompliance:
             PASS if ok else FAIL, f"append-only triggers + hash chain; verified {n} records" +
             ("" if ok else f"; BROKEN at seq {bad}"))
         af = self.audit_forward
+        st = af.status() if af and hasattr(af, "status") else {}
         if af and af.enabled and af.healthy():
+            n = len(st.get("destinations") or [])
             af_st, af_ev = PASS, (
-                f"Audit forwarding active ({af.status().get('http') or af.status().get('syslog')}); "
-                f"last successful delivery {af.stats.get('last_success_at')}; "
-                f"{af.stats.get('sent', 0)} record(s) delivered."
+                f"{n} SIEM destination(s) active; "
+                f"{st.get('sent', 0)} event(s) delivered; last success {st.get('last_success_at')}; "
+                f"queue depth {st.get('queue_depth', 0)}."
             )
         elif af and af.enabled:
             af_st, af_ev = ACTION, (
-                f"Forwarding configured but no recent successful delivery: {af.stats.get('last_error') or 'pending'}."
+                f"Forwarding configured but no recent successful delivery: "
+                f"{st.get('last_error') or (af.stats or {}).get('last_error') or 'pending'}."
             )
         else:
             af_st, af_ev = INFO, (
-                "Configure DLP_AUDIT_FORWARD_URL (HTTPS JSON) and/or DLP_AUDIT_FORWARD_SYSLOG (TCP/TLS RFC5424). "
+                "Configure SIEM destinations (syslog/HEC/Elastic/Sentinel/webhook) under Admin → SIEM integrations, "
+                "or set DLP_AUDIT_FORWARD_URL / DLP_SIEM_SYSLOG for bootstrap. "
                 "Stdout JSON (logger dlp.audit) remains available for the platform pipeline."
             )
         add("10.3.3", "Audit logs copied to a central log server", af_st, af_ev,
@@ -257,6 +261,18 @@ class PciCompliance:
             FAIL if not rule_on("R-PCI-020") else (ACTION if r["open"] else PASS),
             f"R-PCI-020 attaches the 4-step procedure; {r['open']} incident(s) still open. Closing requires every "
             "step completed with a note.")
+        add("1.2.1 / 1.3.x", "Network segmentation of the cardholder data environment",
+            INFO,
+            "DLP observes data movement and policy violations; it does not configure firewalls, VLANs, or ACLs.",
+            "Customer responsibility: CDE segmentation, firewall rules, and Req 1 testing (see docs/PCI-DSS.md).")
+        add("9.5.x", "Physical access to systems and removable media",
+            INFO,
+            "DLP does not manage facility access, badges, or hardware destruction workflows beyond the sanitisation register.",
+            "Customer responsibility: physical security, visitor controls, and secure media destruction vendors.")
+        add("Program (ROC/SAQ)", "Formal PCI DSS attestation",
+            INFO,
+            "Console evidence supports an assessment; it is not a Report on Compliance or SAQ signature.",
+            "Customer responsibility: QSA/ISA engagement and enterprise-wide PCI validation.")
         return out
 
     def _inactive(self, at: dt.datetime) -> tuple[str, str]:
