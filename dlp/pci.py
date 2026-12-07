@@ -183,7 +183,7 @@ class PciCompliance:
             ("" if ok else f"; BROKEN at seq {bad}"))
         af = self.audit_forward
         st = af.status() if af and hasattr(af, "status") else {}
-        if af and af.enabled and af.healthy():
+        if af and af.enabled and af.healthy(now=at):
             n = len(st.get("destinations") or [])
             af_st, af_ev = PASS, (
                 f"{n} SIEM destination(s) active; "

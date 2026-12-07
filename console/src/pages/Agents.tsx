@@ -46,7 +46,13 @@ export default function AgentsPage() {
 
   const reload = () => {
     api<AgentsResp>("/api/agents")
-      .then(setData)
+      .then((resp) => {
+        setData(resp);
+        if (selected) {
+          const fresh = resp.items.find((a) => a.agent_id === selected.agent_id);
+          if (fresh) setSelected(fresh);
+        }
+      })
       .catch((e) => setErr(e.message));
   };
 

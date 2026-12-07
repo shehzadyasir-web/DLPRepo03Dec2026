@@ -27,8 +27,8 @@ class AuditForwarder:
     def enabled(self) -> bool:
         return self._siem.enabled
 
-    def healthy(self, max_age_s: int = 300) -> bool:
-        return self._siem.healthy(max_age_s)
+    def healthy(self, max_age_s: int = 300, *, now=None) -> bool:
+        return self._siem.healthy(max_age_s, now=now)
 
     def status(self) -> dict:
         return self._siem.status()

@@ -8,8 +8,11 @@ import (
 )
 
 var (
-	ccCand  = regexp.MustCompile(`(?:\d[ -]?){13,19}`)
-	ccSplit = regexp.MustCompile(`[ -]`)
+	ccCand      = regexp.MustCompile(`(?:\d[ -]?){13,19}`)
+	ccSplit     = regexp.MustCompile(`[ -]`)
+	awsKeyRe    = regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`)
+	githubTokRe = regexp.MustCompile(`\b(?:gh[psour]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{80,})\b`)
+	secretRe    = regexp.MustCompile(`(?i)\b(?:password|passwd|pwd|secret|api[_-]?key|client[_-]?secret|token)\b\s*[:=]\s*['"]?([^\s'"]{8,})`)
 )
 
 type brand struct {
@@ -97,15 +100,20 @@ func CreditCard(text string) []string {
 	return out
 }
 
-// Scan returns content identifiers found in body (e.g. credit_card).
-func Scan(body []byte) []string {
-	if len(body) == 0 {
-		return nil
-	}
+func scanLocal(body []byte) []string {
 	text := string(body)
 	var ids []string
 	if cc := CreditCard(text); len(cc) > 0 {
-		ids = append(ids, "credit_card")
+		ids = append(ids, "pci_card", "credit_card")
+	}
+	if awsKeyRe.MatchString(text) {
+		ids = append(ids, "credentials")
+	}
+	if secretRe.MatchString(text) {
+		ids = append(ids, "credentials")
+	}
+	if githubTokRe.MatchString(text) {
+		ids = append(ids, "github_token")
 	}
 	return ids
 }

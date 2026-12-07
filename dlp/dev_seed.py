@@ -64,7 +64,7 @@ def seed_demo_agents(agents_svc) -> int:
     ]
     n = 0
     for aid, host, osn, arch, ver, group, ring, stale, seen in specs:
-        prot = {"service_protected": True, "files_protected": True, "config_protected": True}
+        prot = {"service_protected": True, "files_protected": True, "config_protected": True, "demo_fleet": True}
         if aid == "win-iso-011":
             prot["network_isolated"] = True
         agents_svc.heartbeat({
@@ -283,7 +283,49 @@ def seed_demo_custom_rules(store, actor: str = "dev-seed") -> list[str]:
     return ids
 
 
-def seed_demo_policy(svc, store) -> dict:
+def _attach_demo_edm(raw: dict, edm_bundle: dict, policy_edm_dir: Path) -> None:
+    """Wire demo EDM exact + document fingerprint identifiers into the policy overlay."""
+    ex = edm_bundle.get("exact") or {}
+    doc = edm_bundle.get("document") or {}
+    if ex.get("policy_identifier"):
+        raw.setdefault("identifiers", {})["demo_customer_ids"] = ex["policy_identifier"]
+    elif ex.get("id") and (policy_edm_dir / f"{ex['id']}.json").exists():
+        raw.setdefault("identifiers", {})["demo_customer_ids"] = {"exact_match": f"edm/{ex['id']}.json"}
+    if doc.get("policy_identifier"):
+        raw.setdefault("identifiers", {})["demo_confidential_memo"] = doc["policy_identifier"]
+    elif doc.get("id") and (policy_edm_dir / f"{doc['id']}.json").exists():
+        raw.setdefault("identifiers", {})["demo_confidential_memo"] = {"doc_fingerprint": f"edm/{doc['id']}.json"}
+    if "demo_confidential_memo" in raw.get("identifiers", {}):
+        rules = list(raw.get("rules") or [])
+        rid = "R-DEMO-MEMO"
+        if not any(isinstance(r, dict) and r.get("id") == rid for r in rules):
+            rules.append({
+                "id": rid,
+                "name": "Demo confidential memo (partial fingerprint)",
+                "severity": "high",
+                "action": "alert",
+                "channels": ["network", "email", "endpoint", "cloud"],
+                "when": {"identifiers": ["demo_confidential_memo"], "min_matches": 1},
+                "enabled": True,
+            })
+        raw["rules"] = rules
+    if ex.get("id"):
+        rules = list(raw.get("rules") or [])
+        rid = "R-DEMO-EDM-CUST"
+        if not any(isinstance(r, dict) and r.get("id") == rid for r in rules):
+            rules.append({
+                "id": rid,
+                "name": "Demo customer ID (EDM)",
+                "severity": "medium",
+                "action": "alert",
+                "channels": ["network", "email", "endpoint", "cloud"],
+                "when": {"identifiers": ["demo_customer_ids"], "min_matches": 1},
+                "enabled": True,
+            })
+        raw["rules"] = rules
+
+
+def seed_demo_policy(svc, store, *, edm_bundle: dict | None = None) -> dict:
     """Activate a dev-only policy overlay: investigator search + violation shadow copies + demo custom rules."""
     author = _dev_principal("sam", ["admin", "policy_author"])
     approver = _dev_principal("priya", ["policy_approver"])
@@ -305,6 +347,11 @@ def seed_demo_policy(svc, store) -> dict:
     raw.setdefault("identifiers", {})
     raw["identifiers"].setdefault("crypto_wallet", {"detector": "crypto_wallet"})
     raw["identifiers"].setdefault("github_token", {"detector": "github_token"})
+    if edm_bundle:
+        from pathlib import Path
+
+        pol_dir = Path(getattr(svc, "policy_dir", None) or Path("policies"))
+        _attach_demo_edm(raw, edm_bundle, pol_dir / "edm")
     rules = list(raw.get("rules") or [])
     if not any(isinstance(r, dict) and r.get("id") == "R-DEMO-CRYPTO" for r in rules):
         rules.append({

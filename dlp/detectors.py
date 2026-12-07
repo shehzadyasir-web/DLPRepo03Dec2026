@@ -158,14 +158,18 @@ def detect_us_ssn(text: str) -> list[str]:
 
 # Malaysian MyKad: YYMMDD-PB-###G ; PB = place of birth code (01-16, 21-59, 60-68, 71-72, 74-79, 82-99)
 _MYKAD = re.compile(r"\b(\d{2})(\d{2})(\d{2})-(\d{2})-(\d{4})\b")
-_MYKAD_PB = set(range(1, 17)) | set(range(21, 60)) | set(range(60, 69)) | {71, 72} | set(range(74, 80)) | set(range(82, 100))
+_MYKAD_PB = set(range(1, 17)) | set(range(21, 60)) | set(range(60, 69)) | {71, 72} | set(range(74, 80)) | set(range(82, 99))
+_MYKAD_COMPACT_CTX = re.compile(
+    r"(?i)\b(?:mykad|my\s*kad|nric|ic\s*no|identity\s*card|kad\s*pengenalan)\b",
+)
 
 
 _MYKAD_COMPACT = re.compile(r"\b(\d{2})(\d{2})(\d{2})(\d{2})(\d{4})\b")
 
 
 def _mykad_valid(yy: str, mm: str, dd: str, pb: str) -> bool:
-    if int(pb) not in _MYKAD_PB:
+    code = int(pb)
+    if code not in _MYKAD_PB or code == 99:
         return False
     for century in (1900, 2000):
         try:
@@ -186,11 +190,14 @@ def detect_my_mykad(text: str) -> list[str]:
             out.append(m.group())
     for m in _MYKAD_COMPACT.finditer(text):
         yy, mm, dd, pb, tail = m.groups()
-        if _mykad_valid(yy, mm, dd, pb):
-            fmt = f"{yy}{mm}{dd}-{pb}-{tail}"
-            if fmt not in seen:
-                seen.add(fmt)
-                out.append(fmt)
+        if not _mykad_valid(yy, mm, dd, pb):
+            continue
+        if not _MYKAD_COMPACT_CTX.search(text[max(0, m.start() - 80) : m.end() + 80]):
+            continue
+        fmt = f"{yy}{mm}{dd}-{pb}-{tail}"
+        if fmt not in seen:
+            seen.add(fmt)
+            out.append(fmt)
     return out
 
 
@@ -360,17 +367,25 @@ def detect_customer_records(text: str) -> list[str]:
 
 # --------------------------------------------------------------------------- dictionaries
 
+_REGEX_TIMEOUT_HIT = "__DLP_REGEX_TIMEOUT__"
+
+
 def make_pattern_detector(pattern: str) -> Callable[[str], list[str]]:
     """Compile admin-supplied pattern with ReDoS guard (see dlp.safe_regex)."""
+    import logging
+
+    from .policy import PolicyError
     from .safe_regex import compile_pattern, timed_findall
 
+    log = logging.getLogger("dlp.detectors")
     pat = compile_pattern(pattern)
 
     def _detect(text: str) -> list[str]:
         try:
             return timed_findall(pat, text)
-        except Exception:  # noqa: BLE001
-            return []
+        except PolicyError as e:
+            log.warning("custom regex evaluation failed closed", extra={"pattern": pattern[:80], "error": str(e)})
+            return [_REGEX_TIMEOUT_HIT]
 
     return _detect
 
