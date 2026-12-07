@@ -31,6 +31,7 @@ PERMS = {
     "report.read",            # management reports (aggregates of redacted data, channel-scoped)
     "report.export",          # CSV export of reports / incident lists (audited)
     "compliance.read",        # PCI DSS control status, PAN discovery, evidence pack
+    "compliance.manage",      # media sanitisation register, compliance evidence writes
     "agent.manage",           # endpoint agent fleet; request an uninstall/stop code
     "agent.approve",          # approve another person's uninstall/stop request (two-person rule)
     "response.ticket",       # create ITSM ticket from an incident (audited)
@@ -47,8 +48,8 @@ ROLES: dict[str, set[str]] = {
     "policy_approver": {"incident.read", "policy.read", "policy.approve", "report.read"},
     "auditor": {"incident.read", "policy.read", "audit.read", "report.read", "report.export", "compliance.read"},
     "admin": {"incident.read", "policy.read", "policy.draft", "audit.read", "retention.purge", "connector.manage",
-              "report.read", "report.export", "user.manage", "compliance.read", "agent.manage", "agent.approve",
-              "response.ticket", "response.isolate", "integrations.manage"},
+              "report.read", "report.export", "user.manage", "compliance.read", "compliance.manage", "agent.manage",
+              "agent.approve", "response.ticket", "response.isolate", "integrations.manage"},
     "ingest_service": {"ingest"},
     "user_admin": {"user.manage", "agent.manage", "agent.approve"},
 }

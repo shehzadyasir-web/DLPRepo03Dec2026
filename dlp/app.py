@@ -827,13 +827,22 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         h["siem_forward"] = siem_fwd.status()
         h["coverage"] = coverage_chips()
         ag_sum = agent_summary(agents.list())
+        deg_pct = float(os.environ.get("DLP_HEALTH_STALE_DEGRADED_PCT", "10"))
+        unavail_pct = float(os.environ.get("DLP_HEALTH_STALE_UNAVAILABLE_PCT", "50"))
         for c in h.get("connectors") or []:
             if c.get("connector") == "endpoint-agent":
                 act = int(ag_sum.get("active") or 0)
                 stale = int(ag_sum.get("stale") or 0)
                 fresh = max(act - stale, 0)
-                c["available"] = act > 0 and stale < act
-                c["detail"] = f"{fresh}/{act} agents heartbeat-fresh ({stale} stale)"
+                ratio = (100.0 * stale / act) if act else 0.0
+                c["degraded"] = act > 0 and ratio >= deg_pct
+                c["available"] = act > 0 and ratio < unavail_pct
+                if ratio >= unavail_pct:
+                    c["detail"] = f"unavailable: {stale}/{act} agents stale ({ratio:.0f}%)"
+                elif ratio >= deg_pct:
+                    c["detail"] = f"degraded: {fresh}/{act} fresh ({stale} stale, {ratio:.0f}%)"
+                else:
+                    c["detail"] = f"{fresh}/{act} agents heartbeat-fresh ({stale} stale)"
         return jsonify(h)
 
     @app.get("/api/admin/siem/presets")
@@ -846,7 +855,17 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     @auth("integrations.manage")
     def siem_destinations_list():
         from .siem import config_store
-        return jsonify({"items": config_store.list_destinations(db)})
+
+        live = {d["id"]: d for d in (siem_fwd.status().get("destinations") or [])}
+        items = config_store.list_destinations(db)
+        for row in items:
+            st = live.get(row["id"]) or {}
+            row["healthy"] = st.get("healthy")
+            row["queue_depth"] = st.get("queue_depth")
+            if st.get("last_error") and not st.get("healthy"):
+                row.setdefault("stats", {})
+                row["stats"]["last_error"] = st.get("last_error") or row["stats"].get("last_error")
+        return jsonify({"items": items})
 
     @app.post("/api/admin/siem/destinations")
     @auth("integrations.manage", step_up=True)
@@ -912,6 +931,16 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         return jsonify({c.channel.value: {"connector": c.id, **c.capabilities} for c in svc.connectors.values()})
 
     # ------------------------------------------------------------------ ingest
+    @app.post("/api/internal/content-detect")
+    @auth("ingest")
+    def internal_content_detect():
+        from .content_scan import scan_for_service
+
+        b = body() or {}
+        text = str(b.get("text") or "")
+        ids = scan_for_service(svc, text)
+        return jsonify(identifiers=ids)
+
     @app.post("/api/ingest/<channel>")
     @auth("ingest")
     def ingest(channel):
@@ -1388,7 +1417,7 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         return jsonify(items=list_records(store.db))
 
     @app.post("/api/media-sanitization")
-    @auth("compliance.read", step_up=True)
+    @auth("compliance.manage", step_up=True)
     def media_sanitization_create():
         from .media_sanitization import create_record
 
@@ -1415,7 +1444,7 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         return jsonify(rec)
 
     @app.put("/api/media-sanitization/<rid>")
-    @auth("compliance.read", step_up=True)
+    @auth("compliance.manage", step_up=True)
     def media_sanitization_update(rid: str):
         from .media_sanitization import update_record
 
@@ -1581,10 +1610,16 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
             r = svc.ingest(ch, raw, SYSTEM)
             out[ch.value] = {k: r.get(k) for k in ("status", "events", "incidents", "duplicates", "allowed",
                                                    "buffered")}
+        demo_edm_bundle = None
+        try:
+            demo_edm_bundle = seed_demo_edm(edm, g.principal.username)
+            out["demo_edm"] = demo_edm_bundle
+        except Exception as ex:  # noqa: BLE001
+            out["demo_edm_error"] = str(ex)
         if rebase:
             out["aligned_created_at"] = align_incident_created_at(store)
             try:
-                out["demo_policy"] = seed_demo_policy(svc, store)
+                out["demo_policy"] = seed_demo_policy(svc, store, edm_bundle=demo_edm_bundle)
             except Exception as ex:  # noqa: BLE001
                 out["demo_policy_error"] = str(ex)
             out["shadow_backfill"] = backfill_shadow_copies(store)
@@ -1608,10 +1643,6 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
             out["siem_compliance_demo"] = seed_demo_siem_forwarding(db, data_dir, siem_fwd)
             store.audit("system", "dev.compliance_demo", None, audit_forward=True)
             siem_fwd.flush(5.0)
-        try:
-            out["demo_edm"] = seed_demo_edm(edm, g.principal.username)
-        except Exception as ex:  # noqa: BLE001
-            out["demo_edm_error"] = str(ex)
         inc_by_ch = {k: v.get("incidents") for k, v in out.items() if isinstance(v, dict) and "incidents" in v}
         store.audit(g.principal.username, "dev.load_fixtures", None, channels=inc_by_ch,
                     demo_agents=out.get("demo_agents"), demo_edm=out.get("demo_edm"))

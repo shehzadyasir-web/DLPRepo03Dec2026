@@ -7,7 +7,7 @@ var rolePerms = map[string]map[string]bool{
 	"policy_author":   {"incident.read": true, "policy.read": true, "policy.draft": true, "report.read": true},
 	"policy_approver": {"incident.read": true, "policy.read": true, "policy.approve": true, "report.read": true},
 	"auditor":         {"incident.read": true, "policy.read": true, "audit.read": true, "report.read": true, "report.export": true, "compliance.read": true},
-	"admin":           {"incident.read": true, "policy.read": true, "policy.draft": true, "audit.read": true, "retention.purge": true, "connector.manage": true, "report.read": true, "report.export": true, "user.manage": true, "compliance.read": true, "agent.manage": true, "agent.approve": true, "response.ticket": true, "response.isolate": true, "integrations.manage": true},
+	"admin":           {"incident.read": true, "policy.read": true, "policy.draft": true, "audit.read": true, "retention.purge": true, "connector.manage": true, "report.read": true, "report.export": true, "user.manage": true, "compliance.read": true, "compliance.manage": true, "agent.manage": true, "agent.approve": true, "response.ticket": true, "response.isolate": true, "integrations.manage": true},
 	"ingest_service":  {"ingest": true},
 	"user_admin":      {"user.manage": true, "agent.manage": true, "agent.approve": true},
 }

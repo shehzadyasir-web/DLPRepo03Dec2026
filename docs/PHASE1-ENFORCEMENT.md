@@ -29,7 +29,7 @@ SmartDLP maps competitor **allow / monitor / warn / block / quarantine** to this
 Rules may scope on `data_directions`, `device_types`, `protocols`, `encryption_states`, `time_windows`, and `shadow_ai_only`.  
 The server enriches events in `dlp/event_scope.py` before evaluation; the Windows/Linux/macOS agent bundle includes the same fields and `agent/localpolicy.go` matches them for local enforce decisions (browser, clipboard, USB, print, share, sync).
 
-**dlpd:** `POST /api/enforce/decide` loads the active policy YAML and returns a non-simulated `action` + matching rule ids (`services/dlpd/internal/enforce`). Full ingest and endpoint isolation remain on the Flask server + agent command channel.
+**dlpd:** `POST /api/enforce/decide` loads the active policy YAML and returns a non-simulated `action` + matching rule ids (`services/dlpd/internal/enforce`). Rules match only when `when.identifiers` (and optional `min_matches`) are satisfied by supplied `content_text` / `findings` — empty or content-free events **allow** (fail-closed with reason `no_content` when the channel has no inspectable body). ICAP/content scanning uses `services/dlpd/internal/detect` or, when `DLP_CONTENT_SCAN_URL` points at Flask `POST /api/internal/content-detect`, full identifier parity with Python (built-ins, custom rules, EDM). Full ingest and endpoint isolation remain on the Flask server + agent command channel.
 
 ## Response actions
 

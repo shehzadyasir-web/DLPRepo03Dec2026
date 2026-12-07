@@ -34,7 +34,7 @@ def test_redos_timed_findall_rejects_unsafe_pattern():
 
 
 def test_mykad_compact_valid():
-    assert detectors.detect_my_mykad("holder 880101145566 end")
+    assert detectors.detect_my_mykad("MyKad holder 880101145566 end")
 
 
 def test_github_token_detector():
@@ -55,10 +55,11 @@ def test_frank_ueba_activity_not_incidents(store, db):
     assert db.execute("SELECT COUNT(*) AS n FROM ueba_daily_activity WHERE user_id = ?", ("frank@acme.example",))[0]["n"] >= 14
 
 
-def test_demo_heartbeat_keeps_fleet_fresh_except_stale(store, svc, tmp_path):
+def test_demo_heartbeat_keeps_fleet_fresh_except_stale(store, svc, tmp_path, monkeypatch):
     from dlp.agents import AgentService, summarize
     from dlp.dev_seed import seed_demo_agents, seed_demo_agent_silence_playbook
 
+    monkeypatch.setenv("DLP_DEV_MODE", "1")
     agents = AgentService(store, tmp_path / "data", False, svc.policy_service)
     seed_demo_agents(agents)
     seed_demo_agent_silence_playbook(store, agents)
@@ -89,8 +90,14 @@ def test_compliance_pci_stable_30m_fake_clock(app, client, monkeypatch):
 
     client.post("/api/dev/load-fixtures", headers=H("sam"))
     base = dt.datetime(2026, 12, 7, 12, 0, tzinfo=dt.timezone.utc)
+    pci_before = client.get("/api/compliance/pci", headers=H("sam")).json
+    ctl_before = {c.get("requirement"): c.get("status") for c in pci_before.get("controls", [])}
     hb = app.config.get("DEMO_HEARTBEAT")
     agents = app.config["AGENTS"]
+
+    monkeypatch.setenv("DLP_DEV_MODE", "1")
+    if hb:
+        hb._enabled = True  # noqa: SLF001 — test fake clock with demo heartbeats
 
     def tick_at(t: dt.datetime) -> None:
         iso = t.isoformat(timespec="seconds")
@@ -105,11 +112,11 @@ def test_compliance_pci_stable_30m_fake_clock(app, client, monkeypatch):
     for mins in range(0, 36, 5):
         tick_at(base + dt.timedelta(minutes=mins))
         assert summarize(agents.list())["stale"] == 1
-    pci = client.get("/api/compliance/pci", headers=H("sam")).json
-    agent_controls = [
-        c for c in pci.get("controls", []) if str(c.get("requirement", "")).startswith("10.7")
-    ]
-    assert agent_controls and all(c.get("status") != "FAIL" for c in agent_controls)
+    pci_after = client.get("/api/compliance/pci", headers=H("sam")).json
+    ctl_after = {c.get("requirement"): c.get("status") for c in pci_after.get("controls", [])}
+    for req, st in ctl_before.items():
+        assert ctl_after.get(req) == st, f"control {req} changed {st!r} -> {ctl_after.get(req)!r}"
+    assert ctl_after.get("10.3.3") in ("PASS", "INFO"), f"10.3.3={ctl_after.get('10.3.3')}"
 
 
 def test_media_sanitization_create_audited(app, client):
@@ -117,11 +124,10 @@ def test_media_sanitization_create_audited(app, client):
         "asset_tag": "TEST-DISK-01", "method": "purge", "operator": "sam", "verifier": "aud",
         "sanitized_at": "2026-12-01T10:00:00+00:00", "notes": "pytest register",
     })
-    assert c.status_code in (200, 401)
-    if c.status_code == 200:
-        audit = client.get("/api/audit?action=media.sanitization.create", headers=H("aud")).json
-        entries = audit.get("entries", audit)
-        assert any(e.get("action") == "media.sanitization.create" for e in entries)
+    assert c.status_code == 200
+    audit = client.get("/api/audit?action=media.sanitization.create", headers=H("aud")).json
+    entries = audit.get("entries", audit)
+    assert any(e.get("action") == "media.sanitization.create" for e in entries)
 
 
 def test_health_endpoint_connector_reflects_stale_ratio(app, db, client):

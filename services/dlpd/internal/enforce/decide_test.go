@@ -8,7 +8,7 @@ rules:
     enabled: true
     action: block
     channels: [endpoint]
-    event_types: [file_copy]
+    when: {event_types: [file_copy]}
     scope:
       protocols: [usb]
       data_directions: [outbound]
@@ -16,7 +16,7 @@ rules:
     enabled: true
     action: warn
     channels: [endpoint]
-    event_types: [clipboard_copy]
+    when: {event_types: [clipboard_copy]}
     scope:
       protocols: [clipboard]
 `
@@ -45,13 +45,19 @@ rules:
   - id: R-DEF
     action: block
     channels: [network]
+    when: {identifiers: [pci_card], min_matches: 1}
     scope:
       protocols: [https]
 `
 	ev := EventAttrs{Channel: "network", EventType: "http_upload", Protocol: "https"}
 	act, ids := Decide([]byte(pol), ev)
+	if act != "allow" || len(ids) != 0 {
+		t.Fatalf("empty content should not block, got %s %#v", act, ids)
+	}
+	ev.Findings = []string{"pci_card"}
+	act, ids = Decide([]byte(pol), ev)
 	if act != "block" || len(ids) != 1 {
-		t.Fatalf("got %s %#v", act, ids)
+		t.Fatalf("with findings got %s %#v", act, ids)
 	}
 }
 

@@ -103,7 +103,9 @@ def update_record(
     db.execute(f"UPDATE media_sanitization_records SET {', '.join(sets)} WHERE id = ?", args)
     out = get_record(db, record_id) or rec
     if store is not None:
-        store.audit(actor, "media.sanitization.update", record_id, fields=list(fields.keys()))
+        before = {k: rec.get(k) for k in fields if k in allowed}
+        after = {k: out.get(k) for k in fields if k in allowed}
+        store.audit(actor, "media.sanitization.update", record_id, before=before, after=after)
     return out
 
 

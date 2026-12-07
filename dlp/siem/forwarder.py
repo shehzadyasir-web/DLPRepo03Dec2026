@@ -45,6 +45,7 @@ class SiemForwarder:
         self._lock = threading.Lock()
         self._hostname = socket.gethostname()
         self.stats = {"queued": 0, "sent": 0, "failed": 0}
+        self._last_probe = 0.0
         self._bootstrap_env_destinations()
         self.reload()
         with _ACTIVE_LOCK:
@@ -55,23 +56,37 @@ class SiemForwarder:
         return cls(db, data_dir)
 
     def reload(self) -> None:
+        self._rebind_env_destinations()
         self._dests = config_store.load_enabled(self.db)
         for d in self._dests:
             lim = d["config"].get("rate_limit_per_sec")
             self._limiters[d["id"]] = RateLimiter(lim)
 
+    def _rebind_env_destinations(self) -> None:
+        url = self.env.get("DLP_AUDIT_FORWARD_URL")
+        if url:
+            config_store.upsert_env_destination(
+                self.db,
+                "env-audit-http",
+                "Environment audit HTTP",
+                {"transport": "https_webhook", "format": "json_ecs", "url": url,
+                 "filters": {"kinds": ["audit"], "min_severity": "low"}},
+            )
+
     @property
     def enabled(self) -> bool:
         return bool(self._dests)
 
-    def healthy(self, max_age_s: int = 300) -> bool:
+    def healthy(self, max_age_s: int = 300, *, now: dt.datetime | None = None) -> bool:
         if not self.enabled:
             return False
         flags = []
         for d in self._dests:
             if not d.get("enabled", True):
                 continue
-            flags.append(self._dest_healthy(d.get("stats") or {}, max_age_s=max_age_s))
+            flags.append(
+                self._dest_healthy(d.get("stats") or {}, dest_id=d["id"], max_age_s=max_age_s, now=now),
+            )
         return bool(flags) and all(flags)
 
     def status(self) -> dict:
@@ -85,7 +100,7 @@ class SiemForwarder:
                 "transport": d["config"].get("transport"),
                 "format": d["config"].get("format"),
                 "queue_depth": outbox.depth(self.db, d["id"]),
-                "healthy": self._dest_healthy(st),
+                "healthy": self._dest_healthy(st, dest_id=d["id"]),
                 **{k: st.get(k) for k in ("sent", "failed", "last_success_at", "last_error", "last_error_at")},
             })
         enabled = [x for x in destinations if x.get("enabled")]
@@ -105,8 +120,15 @@ class SiemForwarder:
             ),
         }
 
-    def _dest_healthy(self, stats: dict, max_age_s: int = 300) -> bool:
-        now = dt.datetime.now(dt.timezone.utc)
+    def _dest_healthy(
+        self,
+        stats: dict,
+        *,
+        dest_id: str | None = None,
+        max_age_s: int = 300,
+        now: dt.datetime | None = None,
+    ) -> bool:
+        now = now or dt.datetime.now(dt.timezone.utc)
 
         def _parse(ts: str | None) -> dt.datetime | None:
             if not ts:
@@ -118,8 +140,11 @@ class SiemForwarder:
 
         err = _parse(stats.get("last_error_at"))
         ok = _parse(stats.get("last_success_at"))
+        qd = outbox.depth(self.db, dest_id) if dest_id else outbox.depth(self.db)
         if err and (ok is None or err >= ok):
             return False
+        if ok and qd == 0 and not stats.get("last_error"):
+            return True
         if not ok:
             return False
         return (now - ok).total_seconds() <= max_age_s
@@ -231,7 +256,32 @@ class SiemForwarder:
                 work = True
                 self._deliver_batch(d, batch)
             if not work:
+                self._maybe_probe_destinations()
                 time.sleep(0.3)
+
+    def _maybe_probe_destinations(self) -> None:
+        now = time.time()
+        if now - self._last_probe < 120:
+            return
+        self._last_probe = now
+        for d in self._dests:
+            if not d.get("enabled", True):
+                continue
+            st = dict(d.get("stats") or {})
+            ok_ts = st.get("last_success_at")
+            if not ok_ts:
+                continue
+            try:
+                ok = dt.datetime.fromisoformat(str(ok_ts).replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if (dt.datetime.now(dt.timezone.utc) - ok).total_seconds() < 240:
+                continue
+            try:
+                self.send_test(d["id"], actor="system:siem-heartbeat")
+                self.flush(2.0)
+            except Exception:  # noqa: BLE001
+                pass
 
     def _deliver_batch(self, dest: dict, batch: list[dict]) -> None:
         did = dest["id"]

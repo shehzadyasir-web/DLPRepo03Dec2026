@@ -10,6 +10,8 @@ type Destination = {
   preset?: string;
   config: Record<string, unknown>;
   stats?: { sent?: number; failed?: number; last_success_at?: string; last_error?: string };
+  healthy?: boolean;
+  queue_depth?: number;
 };
 
 type Preset = { id: string; title: string; vendor: string; description: string; config: Record<string, unknown> };
@@ -119,7 +121,15 @@ export default function SiemIntegrationsPage({ me }: { me: Me }) {
                 </td>
                 <td>{String(d.config.transport || "")}</td>
                 <td>{String(d.config.format || "")}</td>
-                <td>{d.stats?.last_success_at ? "delivered" : d.stats?.last_error ? "degraded" : "pending"}</td>
+                <td>
+                  {d.healthy === false
+                    ? `degraded${d.stats?.last_error ? `: ${d.stats.last_error}` : ""}`
+                    : d.healthy
+                      ? "healthy"
+                      : d.stats?.last_error
+                        ? `degraded: ${d.stats.last_error}`
+                        : "pending"}
+                </td>
                 <td>{d.stats?.sent ?? 0}</td>
                 <td style={{ whiteSpace: "nowrap" }}>
                   <button type="button" className="secondary" disabled={!!busy} onClick={() => sendTest(d.id)}>

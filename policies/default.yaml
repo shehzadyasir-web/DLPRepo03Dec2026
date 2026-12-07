@@ -115,6 +115,22 @@ rules:
     scope: {external_only: true}
     compliance: ["PCI-DSS-4.0.1:3.4.1", "PCI-DSS-4.0.1:4.2.1", "PCI-DSS-4.0.1:4.2.2", "PCI-DSS-4.0.1:12.5.2"]
 
+  - id: R-SEC-GH-001
+    name: GitHub tokens leaving the organization
+    severity: high
+    action: warn
+    channels: [network, email, endpoint]
+    when: {identifiers: [github_token], min_matches: 1}
+    scope: {external_only: true}
+
+  - id: R-SEC-CRYPTO-001
+    name: Cryptocurrency wallet addresses leaving the organization
+    severity: medium
+    action: alert
+    channels: [network, email, endpoint, cloud]
+    when: {identifiers: [crypto_wallet], min_matches: 1}
+    scope: {external_only: true}
+
   - id: R-PII-002
     name: Bulk national ID numbers (5+) leaving the organization
     severity: critical
