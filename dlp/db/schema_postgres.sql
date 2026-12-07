@@ -361,6 +361,29 @@ CREATE TABLE IF NOT EXISTS custom_rules (
   updated_by TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS siem_destinations (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  preset TEXT,
+  config_json TEXT NOT NULL,
+  stats_json TEXT NOT NULL DEFAULT '{}',
+  created_at TIMESTAMPTZ NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL
+);
+CREATE TABLE IF NOT EXISTS siem_forward_outbox (
+  id BIGSERIAL PRIMARY KEY,
+  destination_id TEXT NOT NULL,
+  event_kind TEXT NOT NULL,
+  event_json TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  attempts INTEGER NOT NULL DEFAULT 0,
+  next_attempt_at BIGINT NOT NULL,
+  created_at BIGINT NOT NULL,
+  last_error TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_siem_outbox_poll ON siem_forward_outbox (destination_id, status, next_attempt_at);
+
 CREATE TABLE IF NOT EXISTS overview_daily_snapshots (
   day TEXT PRIMARY KEY,
   risk_score DOUBLE PRECISION NOT NULL,

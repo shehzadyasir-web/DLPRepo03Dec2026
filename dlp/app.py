@@ -138,8 +138,11 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         svc.notifier = notify
         store.on_audit = notify.audit
     from .audit_forward import AuditForwarder
+    from .siem.forwarder import SiemForwarder
 
-    audit_fwd = AuditForwarder.from_env()
+    siem_fwd = SiemForwarder.from_env(db, data_dir)
+    audit_fwd = AuditForwarder(siem_fwd)
+    svc.siem_forwarder = siem_fwd
     _audit_notify_cb = store.on_audit
 
     def _chain_audit(entry: dict) -> None:
@@ -148,15 +151,13 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
                 _audit_notify_cb(entry)
             except Exception:  # noqa: BLE001
                 pass
-        if audit_fwd.enabled:
-            audit_fwd.forward(entry)
+        siem_fwd.emit_audit(entry)
 
-    if audit_fwd.enabled:
-        store.on_audit = _chain_audit
+    store.on_audit = _chain_audit
     pci = PciCompliance(store, svc, cfg, accounts, directory, audit_forward=audit_fwd)
     app.config.update(SVC=svc, STORE=store, DIRECTORY=directory, DEV=dev, DB=db, SETTINGS=cfg, AUTHN=authn,
                       ACCOUNTS=accounts, PCI=pci, AGENTS=agents, NOTIFIER=notify, AUDIT_FORWARD=audit_fwd,
-                      TICKETS=tickets, EDM=edm)
+                      SIEM_FORWARD=siem_fwd, TICKETS=tickets, EDM=edm)
 
     def compliance_reports_for(channels: list[str] | None):
         return build_compliance_reports(
@@ -811,8 +812,63 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         h["database"] = {"dialect": db.dialect, "driver": db.driver}
         h["integrations"] = notify.status() if notify.enabled else None
         h["audit_forward"] = audit_fwd.status()
+        h["siem_forward"] = siem_fwd.status()
         h["coverage"] = coverage_chips()
         return jsonify(h)
+
+    @app.get("/api/admin/siem/presets")
+    @auth("integrations.manage")
+    def siem_presets():
+        from .siem.presets import load_presets
+        return jsonify(load_presets())
+
+    @app.get("/api/admin/siem/destinations")
+    @auth("integrations.manage")
+    def siem_destinations_list():
+        from .siem import config_store
+        return jsonify({"items": config_store.list_destinations(db)})
+
+    @app.post("/api/admin/siem/destinations")
+    @auth("integrations.manage", step_up=True)
+    def siem_destinations_create():
+        from .siem import config_store
+        b = body()
+        row = config_store.create_destination(db, b["name"], b["config"], preset=b.get("preset"), enabled=b.get("enabled", True))
+        store.audit(p_name(), "siem.destination.create", row["id"], name=row["name"], transport=row["config"].get("transport"))
+        siem_fwd.reload()
+        return jsonify(row), 201
+
+    @app.put("/api/admin/siem/destinations/<dest_id>")
+    @auth("integrations.manage", step_up=True)
+    def siem_destinations_update(dest_id: str):
+        from .siem import config_store
+        b = body()
+        row = config_store.update_destination(db, dest_id, name=b.get("name"), config=b.get("config"), enabled=b.get("enabled"))
+        if not row:
+            return jsonify(error="not found"), 404
+        store.audit(p_name(), "siem.destination.update", dest_id, name=row["name"])
+        siem_fwd.reload()
+        return jsonify(row)
+
+    @app.delete("/api/admin/siem/destinations/<dest_id>")
+    @auth("integrations.manage", step_up=True)
+    def siem_destinations_delete(dest_id: str):
+        from .siem import config_store
+        if dest_id.startswith("env-"):
+            return jsonify(error="environment bootstrap destinations cannot be deleted"), 400
+        if not config_store.delete_destination(db, dest_id):
+            return jsonify(error="not found"), 404
+        store.audit(p_name(), "siem.destination.delete", dest_id)
+        siem_fwd.reload()
+        return jsonify(status="deleted")
+
+    @app.post("/api/admin/siem/destinations/<dest_id>/test")
+    @auth("integrations.manage", step_up=True)
+    def siem_destination_test(dest_id: str):
+        siem_fwd.send_test(dest_id, actor=p_name())
+        store.audit(p_name(), "siem.destination.test", dest_id)
+        siem_fwd.flush(5)
+        return jsonify(status="queued", destination=dest_id, siem=siem_fwd.status())
 
     @app.post("/api/admin/integrations/test")
     @auth("connector.manage")

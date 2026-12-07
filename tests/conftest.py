@@ -147,6 +147,9 @@ def app(db, users_file, tmp_path, monkeypatch):
     af = a.config.get("AUDIT_FORWARD")
     if af is not None and getattr(af, "enabled", False):
         af.close()
+    sf = a.config.get("SIEM_FORWARD")
+    if sf is not None:
+        sf.close()
 
 
 @pytest.fixture

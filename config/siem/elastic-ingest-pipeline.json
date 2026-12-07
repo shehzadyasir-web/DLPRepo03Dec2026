@@ -1,0 +1,7 @@
+{
+  "description": "SmartDLP ECS documents",
+  "processors": [
+    { "set": { "field": "event.ingested", "value": "{{_ingest.timestamp}}" } },
+    { "rename": { "field": "labels.incident_id", "target_field": "dlp.incident_id", "ignore_missing": true } }
+  ]
+}

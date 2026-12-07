@@ -44,6 +44,7 @@ const GROUPS: NavGroup[] = [
     title: "Admin",
     items: [
       { to: "/users", label: "Users & MFA", icon: "👤", perm: "user.manage" },
+      { to: "/siem", label: "SIEM", icon: "⎈", perm: "integrations.manage" },
       { to: "/health", label: "Health", icon: "♥", perm: "incident.read" },
     ],
   },

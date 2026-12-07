@@ -12,6 +12,12 @@ type Health = {
   database?: { dialect: string; driver?: string };
   integrations?: { queue_depth?: number; durable_outbox?: boolean; siem?: boolean; webhook?: boolean; email_recipients?: number };
   audit_forward?: { enabled?: boolean; healthy?: boolean; http?: string; syslog?: string; sent?: number; last_success_at?: string; last_error?: string };
+  siem_forward?: {
+    enabled?: boolean;
+    healthy?: boolean;
+    queue_depth?: number;
+    destinations?: { id: string; name: string; transport?: string; healthy?: boolean; queue_depth?: number; last_success_at?: string; last_error?: string }[];
+  };
 };
 
 export default function HealthPage({ me }: { me: Me }) {
@@ -50,15 +56,42 @@ export default function HealthPage({ me }: { me: Me }) {
           hint={`${(hl?.coverage as { policy_stale_agents?: number })?.policy_stale_agents ?? 0} stale agents`}
         />
         <KpiTile
-          label="Audit forward"
-          value={afLabel}
+          label="SIEM forward"
+          value={hl?.siem_forward?.enabled ? (hl.siem_forward.healthy ? "healthy" : "degraded") : "off"}
           hint={
-            af?.enabled
-              ? `${af.sent ?? 0} sent · last OK ${af.last_success_at || "—"}${af.last_error && !af.healthy ? ` · ${af.last_error}` : ""}`
-              : "Set DLP_AUDIT_FORWARD_URL or DLP_AUDIT_FORWARD_SYSLOG"
+            hl?.siem_forward?.enabled
+              ? `${hl.siem_forward.destinations?.length ?? 0} dest · queue ${hl.siem_forward.queue_depth ?? 0}`
+              : "Admin → SIEM or env bootstrap"
           }
         />
       </div>
+      {hl?.siem_forward?.destinations && hl.siem_forward.destinations.length > 0 && (
+        <div className="card table-wrap" style={{ marginTop: 16 }}>
+          <h3 className="card-title">SIEM destinations</h3>
+          <table className="grid">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Transport</th>
+                <th>Health</th>
+                <th>Queue</th>
+                <th>Last success</th>
+              </tr>
+            </thead>
+            <tbody>
+              {hl.siem_forward.destinations.map((d) => (
+                <tr key={d.id}>
+                  <td>{d.name}</td>
+                  <td>{d.transport}</td>
+                  <td>{d.healthy ? "healthy" : "degraded"}</td>
+                  <td>{d.queue_depth ?? 0}</td>
+                  <td>{d.last_success_at ? fmtTs(d.last_success_at) : "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       {hl?.connectors && (
         <div className="card table-wrap" style={{ marginTop: 16, overflowX: "auto" }}>
           <h3 className="card-title">Connectors</h3>

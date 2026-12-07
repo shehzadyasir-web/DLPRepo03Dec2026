@@ -11,6 +11,7 @@ import AuditPage from "./pages/Audit";
 import UsersPage from "./pages/Users";
 import ReportsPage from "./pages/Reports";
 import HealthPage from "./pages/Health";
+import SiemIntegrationsPage from "./pages/SiemIntegrations";
 import DetectionPage from "./pages/Detection";
 import ConnectorsPage from "./pages/Connectors";
 import SearchPage from "./pages/Search";
@@ -52,6 +53,7 @@ export default function App() {
         <Route path="/users" element={<UsersPage />} />
         <Route path="/reports" element={<ReportsPage me={me} />} />
         <Route path="/health" element={<HealthPage me={me} />} />
+        <Route path="/siem" element={<SiemIntegrationsPage me={me} />} />
         <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Shell>

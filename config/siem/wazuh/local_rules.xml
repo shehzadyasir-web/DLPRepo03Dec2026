@@ -1,0 +1,13 @@
+<!-- Sample Wazuh rules for SmartDLP (demo only). -->
+<group name="smartdlp,">
+  <rule id="100501" level="5">
+    <decoded_as>smartdlp-json</decoded_as>
+    <field name="event.dataset">dlp.incident</field>
+    <description>SmartDLP incident</description>
+  </rule>
+  <rule id="100502" level="3">
+    <decoded_as>smartdlp-json</decoded_as>
+    <field name="event.dataset">dlp.audit</field>
+    <description>SmartDLP audit event</description>
+  </rule>
+</group>

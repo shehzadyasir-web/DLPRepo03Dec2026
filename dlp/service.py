@@ -230,6 +230,12 @@ class DlpService:
                             self.notifier.incident(self.store.get(iid))
                         except Exception:  # noqa: BLE001 - alerting must never fail an ingest
                             pass
+                    siem = getattr(self, "siem_forwarder", None)
+                    if siem is not None:
+                        try:
+                            siem.emit_incident(self.store.get(iid))
+                        except Exception:  # noqa: BLE001
+                            pass
                 else:
                     res["duplicates"] += 1
             else:
