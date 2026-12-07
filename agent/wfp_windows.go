@@ -11,11 +11,11 @@ import (
 )
 
 var (
-	modFwpuclnt           = windows.NewLazyDLL("fwpuclnt.dll")
-	procFwpmEngineOpen0   = modFwpuclnt.NewProc("FwpmEngineOpen0")
-	procFwpmEngineClose0  = modFwpuclnt.NewProc("FwpmEngineClose0")
-	procFwpmSubLayerAdd0  = modFwpuclnt.NewProc("FwpmSubLayerAdd0")
-	procFwpmFilterAdd0    = modFwpuclnt.NewProc("FwpmFilterAdd0")
+	modFwpuclnt          = windows.NewLazyDLL("fwpuclnt.dll")
+	procFwpmEngineOpen0  = modFwpuclnt.NewProc("FwpmEngineOpen0")
+	procFwpmEngineClose0 = modFwpuclnt.NewProc("FwpmEngineClose0")
+	procFwpmSubLayerAdd0 = modFwpuclnt.NewProc("FwpmSubLayerAdd0")
+	procFwpmFilterAdd0   = modFwpuclnt.NewProc("FwpmFilterAdd0")
 )
 
 type fwpmSession0 struct {

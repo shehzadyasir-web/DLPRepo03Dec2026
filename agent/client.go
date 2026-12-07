@@ -26,19 +26,19 @@ type RemoteCommand struct {
 }
 
 type ServerConfig struct {
-	EndpointMode       string           `json:"endpoint_mode"`
-	FailureMode        string           `json:"failure_mode"`
-	ApprovedDevices    []ApprovedDevice `json:"approved_devices"`
-	Commands           []RemoteCommand  `json:"commands"`
-	HeartbeatSeconds   int              `json:"heartbeat_seconds"`
-	MaxContentBytes    int64            `json:"max_content_bytes"`
-	UninstallPublicKey string           `json:"uninstall_public_key"`
-	ServerTime         string           `json:"server_time"`
-	PolicyVersion      any              `json:"policy_version"`
-	PolicySerial       int64            `json:"policy_serial"`
-	UpdateSerial            int64  `json:"update_serial"`
-	ScreenshotOnViolation   bool   `json:"screenshot_on_violation"`
-	ScreenshotMaxBytes      int64  `json:"screenshot_max_bytes"`
+	EndpointMode          string           `json:"endpoint_mode"`
+	FailureMode           string           `json:"failure_mode"`
+	ApprovedDevices       []ApprovedDevice `json:"approved_devices"`
+	Commands              []RemoteCommand  `json:"commands"`
+	HeartbeatSeconds      int              `json:"heartbeat_seconds"`
+	MaxContentBytes       int64            `json:"max_content_bytes"`
+	UninstallPublicKey    string           `json:"uninstall_public_key"`
+	ServerTime            string           `json:"server_time"`
+	PolicyVersion         any              `json:"policy_version"`
+	PolicySerial          int64            `json:"policy_serial"`
+	UpdateSerial          int64            `json:"update_serial"`
+	ScreenshotOnViolation bool             `json:"screenshot_on_violation"`
+	ScreenshotMaxBytes    int64            `json:"screenshot_max_bytes"`
 }
 
 type ApprovedDevice struct {

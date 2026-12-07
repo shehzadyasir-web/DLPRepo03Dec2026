@@ -57,34 +57,34 @@ type BundleIdentifier struct {
 	Labels      []string `json:"labels"`
 	Salt        string   `json:"salt"`
 	Hashes      []string `json:"hashes"`
-	SHA256       []string `json:"sha256"`
-	ChunkHashes  []string `json:"chunk_hashes"`
-	AllowValues  []string `json:"allow_values"`
+	SHA256      []string `json:"sha256"`
+	ChunkHashes []string `json:"chunk_hashes"`
+	AllowValues []string `json:"allow_values"`
 }
 
 type Bundle struct {
-	V                    int                         `json:"v"`
-	Serial               int64                       `json:"serial"`
-	PolicyVersion        any                         `json:"policy_version"`
-	IssuedAt             string                      `json:"issued_at"`
-	ExpiresAt            string                      `json:"expires_at"`
-	AgentID              *string                     `json:"agent_id"`
-	DeviceGroup          *string                     `json:"device_group"`
-	EndpointMode         string                      `json:"endpoint_mode"`
-	FailureMode          string                      `json:"failure_mode"`
-	ApprovedDevices      []ApprovedDevice            `json:"approved_devices"`
-	InternalDomains      []string                    `json:"internal_domains"`
-	ApprovedDestinations []string                    `json:"approved_destinations"`
-	SanctionedCloud      []string                    `json:"sanctioned_cloud"`
-	CDEDevicePatterns    []string                    `json:"cde_device_patterns"`
-	AIDomains            []string                    `json:"ai_domains"`
-	SanctionedAIDomains  []string                    `json:"sanctioned_ai_domains"`
-	InspectAllUploads       bool                        `json:"browser_inspect_all_uploads"`
-	ScreenshotOnViolation   bool                        `json:"screenshot_on_violation"`
-	ShadowCopyOnViolation   bool                        `json:"shadow_copy_on_violation"`
-	ScreenshotMaxBytes      int64                       `json:"screenshot_max_bytes"`
-	Identifiers             map[string]BundleIdentifier `json:"identifiers"`
-	Rules                []BundleRule                `json:"rules"`
+	V                     int                         `json:"v"`
+	Serial                int64                       `json:"serial"`
+	PolicyVersion         any                         `json:"policy_version"`
+	IssuedAt              string                      `json:"issued_at"`
+	ExpiresAt             string                      `json:"expires_at"`
+	AgentID               *string                     `json:"agent_id"`
+	DeviceGroup           *string                     `json:"device_group"`
+	EndpointMode          string                      `json:"endpoint_mode"`
+	FailureMode           string                      `json:"failure_mode"`
+	ApprovedDevices       []ApprovedDevice            `json:"approved_devices"`
+	InternalDomains       []string                    `json:"internal_domains"`
+	ApprovedDestinations  []string                    `json:"approved_destinations"`
+	SanctionedCloud       []string                    `json:"sanctioned_cloud"`
+	CDEDevicePatterns     []string                    `json:"cde_device_patterns"`
+	AIDomains             []string                    `json:"ai_domains"`
+	SanctionedAIDomains   []string                    `json:"sanctioned_ai_domains"`
+	InspectAllUploads     bool                        `json:"browser_inspect_all_uploads"`
+	ScreenshotOnViolation bool                        `json:"screenshot_on_violation"`
+	ShadowCopyOnViolation bool                        `json:"shadow_copy_on_violation"`
+	ScreenshotMaxBytes    int64                       `json:"screenshot_max_bytes"`
+	Identifiers           map[string]BundleIdentifier `json:"identifiers"`
+	Rules                 []BundleRule                `json:"rules"`
 
 	raw     string
 	compile sync.Once
@@ -192,20 +192,20 @@ func (ps *PolicyStore) Status() map[string]any {
 
 // ---------------------------------------------------------------------------- local evaluation
 type LocalEvent struct {
-	Type        string
-	Text        *string
-	Labels      []string
-	SHA256      string
-	Size        int64
-	Encrypted   bool
-	Destination string // domain, share://host/path, sync:<provider>, device id, printer
-	Device      *Device
-	User        string
-	Groups      []string
-	DataDirection     string
-	DeviceType        string
-	Protocol          string
-	EncryptionState   string
+	Type            string
+	Text            *string
+	Labels          []string
+	SHA256          string
+	Size            int64
+	Encrypted       bool
+	Destination     string // domain, share://host/path, sync:<provider>, device id, printer
+	Device          *Device
+	User            string
+	Groups          []string
+	DataDirection   string
+	DeviceType      string
+	Protocol        string
+	EncryptionState string
 }
 
 type LocalMatch struct {

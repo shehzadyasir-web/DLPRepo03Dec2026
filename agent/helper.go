@@ -193,7 +193,7 @@ func (h *userHelper) handleFile(d Drive, p string) {
 	rec := map[string]any{"type": d.kind(), "destination": d.Destination, "file": filepath.Base(p),
 		"dst_path": filepath.ToSlash(p), "size": fi.Size, "sha256": fi.SHA256, "encrypted": fi.Encrypted,
 		"labels": fi.Labels, "user": currentUserUPN(), "ts": time.Now().UTC().Format(time.RFC3339),
-		"local_rules": ruleIDs(dec.Rules),
+		"local_rules":   ruleIDs(dec.Rules),
 		"local_verdict": verdict, "agent_policy_version": fmt.Sprint(b.PolicyVersion), "app": "user-helper"}
 	if fi.Text != nil {
 		rec["content"] = *fi.Text
