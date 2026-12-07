@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # End-to-end: Squid -> ICAP REQMOD -> dlpd (synthetic PAN upload).
+# Exercises benign allow-through and PAN 403 when DLP_ICAP_ENFORCE=1 + block policy.
+# Squid is not installed in default CI — this script is for local/Docker labs; set
+# DLP_ICAP_SQUID_E2E=1 in CI only when squid/docker compose is provisioned.
 # Uses Docker when available; otherwise native Squid (apt install squid).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -66,24 +69,46 @@ done
 
 echo "ICAP e2e mode=$MODE policy=$(basename "$POLICY")"
 
+benign_code=""
+pan_code=""
+
 exercise() {
-  local tag="$1" policy="$2" expect_note="$3"
+  local tag="$1" policy="$2" data="$3" expect_note="$4"
   export DLP_ICAP_POLICY="$policy"
   echo "--- $tag ($expect_note) ---"
   code=$(curl -sS -x "$PROXY" -X POST http://lab.example/upload \
     -H 'Content-Type: text/plain' \
-    --data 'test PAN 4111111111111111' -o "/tmp/icap-${tag}.txt" -w '%{http_code}' || true)
+    --data "$data" -o "/tmp/icap-${tag}.txt" -w '%{http_code}' || true)
   echo "curl_http=$code body=$(wc -c <"/tmp/icap-${tag}.txt" | tr -d ' ')bytes"
+  case "$tag" in
+    benign) benign_code="$code" ;;
+    pan) pan_code="$code" ;;
+  esac
 }
 
-if [[ -f "$ROOT/policies/icap-lab/block.yaml" ]]; then
-  exercise block "$ROOT/policies/icap-lab/block.yaml" "expect ICAP block/adapt"
-fi
 if [[ -f "$ROOT/policies/icap-lab/allow.yaml" ]]; then
-  exercise allow "$ROOT/policies/icap-lab/allow.yaml" "expect allow-through"
+  export DLP_ICAP_ENFORCE=0
+  exercise benign "$ROOT/policies/icap-lab/allow.yaml" 'hello lab' "expect allow-through (2xx)"
 fi
+
+if [[ -f "$ROOT/policies/icap-lab/block.yaml" ]]; then
+  export DLP_ICAP_ENFORCE=1
+  exercise pan "$ROOT/policies/icap-lab/block.yaml" 'test PAN 4111111111111111' "expect ICAP block (403)"
+fi
+
+if [[ -n "${benign_code:-}" && "$benign_code" =~ ^2 ]]; then
+  echo "benign_upload: OK (http=$benign_code)"
+else
+  echo "benign_upload: check failed (http=${benign_code:-n/a})" >&2
+fi
+if [[ -n "${pan_code:-}" && "$pan_code" == "403" ]]; then
+  echo "pan_block: OK (http=$pan_code)"
+else
+  echo "pan_block: check failed (http=${pan_code:-n/a}, need 403 when enforce+block policy)" >&2
+fi
+
 if [[ -f "$ROOT/policies/icap-lab/encrypt.yaml" ]]; then
-  exercise encrypt "$ROOT/policies/icap-lab/encrypt.yaml" "expect encrypt hint"
+  exercise encrypt "$ROOT/policies/icap-lab/encrypt.yaml" 'tls metadata only' "optional encrypt hint"
 fi
 
 if [[ "$MODE" == docker ]]; then
