@@ -60,7 +60,7 @@ def test_redos_guard_rejects_bypass_patterns(pattern):
         custom_rules.validate_pattern(pattern)
 
 
-def test_compliance_stable_3h_fake_clock_with_policy_activation(app, client, monkeypatch, store, svc):
+def test_compliance_stable_3h_fake_clock_with_policy_activation(app, client, monkeypatch, store):
     from dlp.agents import summarize
 
     client.post("/api/dev/load-fixtures", headers=H("sam"))
@@ -88,8 +88,10 @@ def test_compliance_stable_3h_fake_clock_with_policy_activation(app, client, mon
 
     # Mid-run policy activation (new serial); demo heartbeat should follow on next tick.
     mid = base + dt.timedelta(hours=1)
+    monkeypatch.setattr("dlp.agents._now", lambda: mid)
     monkeypatch.setattr("dlp.agents.utcnow", lambda: mid.isoformat(timespec="seconds"))
     monkeypatch.setattr("dlp.store.utcnow", lambda: mid.isoformat(timespec="seconds"))
+    monkeypatch.setattr("dlp.demo_heartbeat.utcnow", lambda: mid.isoformat(timespec="seconds"))
     raw = (store.active_policy() or {}).get("yaml") or ""
     v = store.add_policy_version(raw, "sam", comment="retest3 re-activate")
     store.activate_policy(v, "sam")
@@ -100,6 +102,10 @@ def test_compliance_stable_3h_fake_clock_with_policy_activation(app, client, mon
     for hrs in (1, 2, 3):
         pci = tick(base + dt.timedelta(hours=hrs))
         lines.append(f"t+{hrs}h pci={pci['pass_rate_pct']}")
+        gaps = [g for g in store.gaps() if not g.get("resolved_at")]
+        ctl = {c["requirement"]: c["status"] for c in pci["controls"]}
+        assert not gaps
+        assert ctl.get("10.7.2 / 10.7.3") == "PASS"
         assert pci["pass_rate_pct"] == pci0["pass_rate_pct"] == 100.0
         assert summarize(agents.list())["stale"] == 1
 
