@@ -1,4 +1,4 @@
-// Company DLP - background service worker. Relays inspection requests from pages to the local DLP agent
+// DataWarden Browser Guard - background service worker. Relays inspection requests from pages to the local DLP agent
 // (native-messaging host "com.acme.dlp") and returns its verdict. Nothing is sent anywhere else.
 const HOST = "com.acme.dlp";
 let port = null;

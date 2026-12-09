@@ -22,7 +22,7 @@ type WfpIsolationPlan struct {
 // BuildWfpIsolationPlan turns allowed hosts into sorted permit rules and a block-all rule name.
 func BuildWfpIsolationPlan(allowHosts []string, label string) WfpIsolationPlan {
 	plan := WfpIsolationPlan{
-		Sublayer: "DLP Agent isolation",
+		Sublayer: "DataWarden Agent isolation",
 		Block:    fmt.Sprintf("DLP block outbound (%s)", label),
 	}
 	seen := map[string]struct{}{}

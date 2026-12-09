@@ -1,6 +1,6 @@
 # SIEM integration guide
 
-SmartDLP ships a **vendor-neutral SIEM forwarder** that sends **hash-chained audit log entries** and **redacted DLP incidents** to one or more destinations. Each destination has its own transport, format, filters, rate limit, disk-backed retry queue, and delivery health (Health page + PCI 10.3.3).
+**DataWarden** ships a **vendor-neutral SIEM forwarder** that sends **hash-chained audit log entries** and **redacted DLP incidents** to one or more destinations. Each destination has its own transport, format, filters, rate limit, disk-backed retry queue, and delivery health (Health page + PCI 10.3.3).
 
 Configure destinations in the console under **Admin → SIEM** (admin role, MFA step-up for changes). Production **secrets are not stored in the database** — set an environment variable and reference its name in `auth_secret_env`.
 
@@ -117,10 +117,20 @@ DLPLogs
 
 Map incoming JSON to columns in the DCR transformation (ECS field names from the forwarder).
 
+## Vendor and product fields (rebrand)
+
+| Format | Previous | Current |
+|--------|----------|---------|
+| LEEF | `DLPPrototype\|SmartDLP` | `CyMax\|DataWarden` |
+| CEF | `DLPPrototype\|DLP Console` | `CyMax\|DataWarden` |
+| Splunk HEC `sourcetype` | `smartdlp` (legacy alias) | `datawarden` (preset default) |
+
+Existing Splunk searches and QRadar LEEF property mappings that reference **SmartDLP**, **DLP Console**, or sourcetype **smartdlp** keep working if you leave the legacy alias in `props.conf` (see `config/siem/splunk-datawarden.props.example`). Update correlation rules to the new values on your own schedule — delivery changed in one release, not silently.
+
 ## ArcSight, LogRhythm, FortiSIEM (generic CEF)
 
 1. Use preset **ArcSight / generic — CEF syslog TCP** (or TLS with `syslog_tls`).
-2. **ArcSight:** Logger or ESM syslog smart connector; CEF device product `DLP Console`, signature from matched rule id.
+2. **ArcSight:** Logger or ESM syslog smart connector; CEF device product **DataWarden** (vendor **CyMax**), signature from matched rule id.
 3. **LogRhythm:** Syslog system monitor + CEF parser; map `externalId` to DLP incident id in AI Engine rules.
 4. **FortiSIEM:** Add device type **Generic CEF**, syslog port 514/6514; use performance/event rules on `cs2` (data types) and `cat` (channel).
 5. Enable **mTLS** on collectors using `tls_cert_file` / `tls_key_file` when the SIEM requires client authentication.

@@ -43,7 +43,7 @@ def settings(ext_id: str, update_url: str) -> dict:
 def reg_file(browser: str, ext_id: str, update_url: str) -> str:
     base = BROWSERS[browser]
     lines = ["Windows Registry Editor Version 5.00", "",
-             f"; {browser}: force-install the Company DLP extension ({ext_id}) and allow its native host",
+             f"; {browser}: force-install the DataWarden Browser Guard extension ({ext_id}) and allow its native host",
              f"[HKEY_LOCAL_MACHINE\\{base}\\ExtensionInstallForcelist]",
              f'"1"={reg_str(f"{ext_id};{update_url}")}', "",
              f"[HKEY_LOCAL_MACHINE\\{base}\\NativeMessagingAllowlist]",
@@ -83,7 +83,7 @@ def intune(browser: str, ext_id: str, update_url: str) -> dict:
             "admx_area": vendor}
 
 
-README = """Company DLP browser extension - enterprise deployment kit
+README = """DataWarden Browser Guard - enterprise deployment kit
 Extension ID: {ext_id}    Version: {version}
 
 1. Pack the extension with the private key that matches manifest.json (kept by the release owner, not in git):
@@ -98,7 +98,7 @@ Extension ID: {ext_id}    Version: {version}
        or use the Chrome/Edge ADMX templates with the values in intune-*.json;
      - Intune: Settings catalog (values in intune-chrome.json / intune-edge.json);
      - test PC only: reg import chrome-policy.reg (needs admin), then chrome://policy > Reload policies.
-4. Check on a pilot PC: chrome://policy shows the four policies, chrome://extensions shows "Company DLP"
+4. Check on a pilot PC: chrome://policy shows the four policies, chrome://extensions shows "DataWarden Browser Guard"
    as "Installed by your administrator", and the console's Agents tab shows the browser channel as active.
 5. Rollback: reg import remove-policy.reg (or remove the GPO / Intune profile); browsers uninstall the extension.
 

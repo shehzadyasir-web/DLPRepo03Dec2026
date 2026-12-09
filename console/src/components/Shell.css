@@ -61,24 +61,26 @@
   align-items: center;
   padding: 8px 8px 20px;
 }
-.brand-mark {
+.brand {
+  min-height: 52px;
+}
+.brand-logo-sidebar {
+  width: 100%;
+  max-width: 196px;
+  height: auto;
+  display: block;
+}
+.brand-mark-img {
   width: 32px;
   height: 32px;
-  border-radius: 10px;
-  background: linear-gradient(135deg, #5e15d4, #a480e1);
-  flex-shrink: 0;
-}
-.brand-text strong {
   display: block;
-  font-size: 15px;
-  color: var(--sidebar-text);
+  margin: 0 auto;
 }
-.brand-text span {
-  font-size: 12px;
-  color: var(--sidebar-muted);
-}
-.sidebar.collapsed .brand-text {
-  display: none;
+.brand-logo-login,
+.brand-logo-login-hero {
+  width: min(280px, 90vw);
+  height: auto;
+  display: block;
 }
 .nav-group {
   margin-bottom: 16px;

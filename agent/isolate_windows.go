@@ -16,7 +16,7 @@ var (
 	isolateLabel string
 )
 
-const isolateRuleGroup = "DLP Agent Isolation"
+const isolateRuleGroup = "DataWarden Agent Isolation"
 
 func networkIsolate(allowHosts []string, label string) error {
 	isolateMu.Lock()
@@ -38,7 +38,7 @@ func networkIsolate(allowHosts []string, label string) error {
 
 func networkIsolateNetshHosts(allowHosts []string, label string) error {
 	block := exec.Command("netsh", "advfirewall", "firewall", "add", "rule",
-		"name=DLP Agent block outbound", "dir=out", "action=block", "enable=yes", "group="+isolateRuleGroup)
+		"name=DataWarden Agent block outbound", "dir=out", "action=block", "enable=yes", "group="+isolateRuleGroup)
 	if out, err := block.CombinedOutput(); err != nil {
 		return fmt.Errorf("netsh block: %v %s", err, strings.TrimSpace(string(out)))
 	}
@@ -48,7 +48,7 @@ func networkIsolateNetshHosts(allowHosts []string, label string) error {
 			continue
 		}
 		allow := exec.Command("netsh", "advfirewall", "firewall", "add", "rule",
-			fmt.Sprintf("name=DLP Agent allow %d", i), "dir=out", "action=allow", "remoteip="+h,
+			fmt.Sprintf("name=DataWarden Agent allow %d", i), "dir=out", "action=allow", "remoteip="+h,
 			"enable=yes", "group="+isolateRuleGroup)
 		if out, err := allow.CombinedOutput(); err != nil {
 			return fmt.Errorf("netsh allow %s: %v %s", h, err, strings.TrimSpace(string(out)))

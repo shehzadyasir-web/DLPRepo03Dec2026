@@ -1,4 +1,6 @@
-import { ReactNode } from "react";
+import { ReactNode, useEffect } from "react";
+
+const PRODUCT = "DataWarden";
 
 export default function PageHeader({
   title,
@@ -9,6 +11,9 @@ export default function PageHeader({
   description?: string;
   children?: ReactNode;
 }) {
+  useEffect(() => {
+    document.title = `${title} · ${PRODUCT}`;
+  }, [title]);
   return (
     <header className="page-header">
       <div>

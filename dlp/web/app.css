@@ -1,4 +1,4 @@
-/* DLP Console - design tokens (light / dark), layout, components. No external fonts or libraries (CSP: 'self'). */
+/* DataWarden legacy console - design tokens (light / dark), layout, components. No external fonts or libraries (CSP: 'self'). */
 :root {
   --bg: #f3f5f9; --card: #ffffff; --card-2: #f8f9fc; --ink: #101828; --ink-2: #344054; --muted: #667085;
   --line: #e4e7ec; --line-2: #eef0f4;

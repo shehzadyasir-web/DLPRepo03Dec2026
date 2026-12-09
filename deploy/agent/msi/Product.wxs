@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="DLP Endpoint Agent"
+  <Package Name="DataWarden Endpoint Agent"
            Manufacturer="Acme Example"
            Version="1.0.0"
            UpgradeCode="c6f3b9b8-1a2d-4e5f-9a8b-0c1d2e3f4a5b"
            Scope="perMachine">
-    <MajorUpgrade DowngradeErrorMessage="A newer DLP Agent is already installed." />
+    <MajorUpgrade DowngradeErrorMessage="A newer DataWarden Agent is already installed." />
     <MediaTemplate EmbedCab="yes" />
     <StandardDirectory Id="ProgramFiles6432Folder">
-      <Directory Id="INSTALLDIR" Name="DLP Agent" />
+      <Directory Id="INSTALLDIR" Name="DataWarden Agent" />
     </StandardDirectory>
-    <Feature Id="MainFeature" Title="DLP Agent" Level="1">
+    <Feature Id="MainFeature" Title="DataWarden Endpoint Agent" Level="1">
       <ComponentGroupRef Id="AgentPayload" />
     </Feature>
     <ComponentGroup Id="AgentPayload" Directory="INSTALLDIR">

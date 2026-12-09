@@ -60,7 +60,7 @@ def verify_totp(secret_b32: str, code: str, last_step: int | None, at: float | N
     return None
 
 
-def otpauth_uri(username: str, secret_b32: str, issuer: str = "DLP Console") -> str:
+def otpauth_uri(username: str, secret_b32: str, issuer: str = "DataWarden") -> str:
     label = quote(f"{issuer}:{username}")
     return f"otpauth://totp/{label}?" + urlencode({"secret": secret_b32, "issuer": issuer, "algorithm": "SHA1",
                                                    "digits": DIGITS, "period": STEP})

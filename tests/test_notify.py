@@ -141,13 +141,13 @@ INC = {"id": "INC-00000007", "created_at": "2026-11-29T10:00:00+00:00", "event_t
 
 def test_leef_incident_format():
     line = leef_incident(incident_fields(INC))
-    assert line.startswith("LEEF:2.0|DLPPrototype|SmartDLP|")
+    assert line.startswith("LEEF:2.0|CyMax|DataWarden|")
     assert "incidentId=INC-00000007" in line
 
 
 def test_cef_is_escaped_and_carries_no_samples():
     line = cef_incident(incident_fields(INC))
-    assert line.startswith("CEF:0|DLPPrototype|DLP Console|1.0|R-PCI-001|Payment card numbers=sent\\|out|8|")
+    assert line.startswith("CEF:0|CyMax|DataWarden|1.0|R-PCI-001|Payment card numbers=sent\\|out|8|")
     assert "dhost=usb|0781" in line and "cs2=credit_card" in line and "externalId=INC-00000007" in line
     assert "411111" not in line and "secret" not in line
     assert syslog_frame(line, "high").startswith("<163>1 ")    # local4.err
@@ -156,7 +156,7 @@ def test_cef_is_escaped_and_carries_no_samples():
 def test_webhook_formats():
     f = incident_fields(INC)
     assert webhook_body(f, "slack", "https://dlp.acme.example")["text"].endswith(
-        "<https://dlp.acme.example/#incident=INC-00000007|Open in the DLP console>")
+        "<https://dlp.acme.example/#incident=INC-00000007|Open in DataWarden>")
     card = webhook_body(f, "teams", None)["attachments"][0]["content"]
     assert card["type"] == "AdaptiveCard" and "actions" not in card
     g = webhook_body(f, "generic", None)
@@ -206,10 +206,10 @@ def test_incident_reaches_siem_webhook_and_mail_without_card_numbers(wired):
     assert ids
     assert n.flush() and wait(lambda: hook.bodies and smtp.mails and any(ids[0] in m for m in tcp.msgs))
     siem = [m for m in tcp.msgs if ids[0] in m]
-    assert siem[0].startswith("<") and "CEF:0|DLPPrototype|DLP Console|" in siem[0]
+    assert siem[0].startswith("<") and "CEF:0|CyMax|DataWarden|" in siem[0]
     assert any(m for m in tcp.msgs if "audit:" in m)                       # audit entries forwarded too
     assert hook.bodies[0]["attachments"][0]["content"]["type"] == "AdaptiveCard"
-    assert f"Subject: [DLP" in smtp.mails[0] and ids[0] in smtp.mails[0]
+    assert f"Subject: [DataWarden" in smtp.mails[0] and ids[0] in smtp.mails[0]
     everything = json.dumps(hook.bodies) + "\n".join(tcp.msgs) + "\n".join(smtp.mails)
     assert "4111" not in everything.replace(" ", "")                       # no card digits anywhere
     st = c.get("/api/health", headers=auth("sam")).json["integrations"]

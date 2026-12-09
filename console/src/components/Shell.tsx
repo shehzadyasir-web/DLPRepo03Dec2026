@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import { Me, setToken } from "../api";
 import { can } from "../lib/perm";
 import { OverviewRangeDays, useOverviewRange } from "../lib/overviewRange";
+import BrandLogo from "./BrandLogo";
 import "./Shell.css";
 
 const HEADER_RANGES: { days: OverviewRangeDays; label: string }[] = [
@@ -102,11 +103,11 @@ export default function Shell({ me, children }: { me: Me; children: ReactNode })
             {collapsed ? "»" : "«"}
           </button>
           <div className="brand">
-            <span className="brand-mark" aria-hidden />
-            <div className="brand-text">
-              <strong>DLP Console</strong>
-              <span>Data loss prevention</span>
-            </div>
+            {collapsed ? (
+              <BrandLogo variant="mark" />
+            ) : (
+              <BrandLogo variant="full" className="brand-logo-sidebar" />
+            )}
           </div>
           {GROUPS.map((g) => {
             const items = g.items.filter((n) => !n.perm || can(me, n.perm));

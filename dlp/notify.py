@@ -48,6 +48,8 @@ SEVERITY_RANK = {"low": 1, "medium": 2, "high": 3, "critical": 4}
 CEF_SEVERITY = {"low": 3, "medium": 5, "high": 8, "critical": 10}
 PRODUCT_VERSION = "1.0"
 
+from .brand import CEF_PRODUCT, CEF_VENDOR, LEEF_PRODUCT, LEEF_VENDOR, PRODUCT_NAME
+
 
 # ---------------------------------------------------------------------------- message builders (pure, unit-tested)
 def incident_fields(inc: dict) -> dict:
@@ -82,7 +84,7 @@ def cef_incident(f: dict) -> str:
            "cs2Label": "dataTypes", "cs2": ",".join(f["data_types"]), "cs3Label": "mode", "cs3": f.get("mode"),
            "cs4Label": "policyAction", "cs4": f.get("policy_action"),
            "cs5Label": "simulated", "cs5": str(f.get("simulated")).lower()}
-    return (f"CEF:0|DLPPrototype|DLP Console|{PRODUCT_VERSION}|{_cef_header(rule['id'])}|{_cef_header(rule['name'])}|"
+    return (f"CEF:0|{CEF_VENDOR}|{CEF_PRODUCT}|{PRODUCT_VERSION}|{_cef_header(rule['id'])}|{_cef_header(rule['name'])}|"
             f"{CEF_SEVERITY.get(f.get('severity'), 5)}|" + " ".join(f"{k}={_cef_ext(v)}" for k, v in ext.items()
                                                                   if v not in (None, "")))
 
@@ -94,7 +96,7 @@ def cef_audit(e: dict) -> str:
            "duid": e.get("target"), "msg": json.dumps(d, sort_keys=True, default=str)[:1000],
            "cs1Label": "auditHash", "cs1": e.get("hash")}
     sev = 7 if e.get("action") in ("access.denied", "agent.tamper") else 3
-    return (f"CEF:0|DLPPrototype|DLP Console|{PRODUCT_VERSION}|audit:{_cef_header(e.get('action'))}|"
+    return (f"CEF:0|{CEF_VENDOR}|{CEF_PRODUCT}|{PRODUCT_VERSION}|audit:{_cef_header(e.get('action'))}|"
             f"Audit {_cef_header(e.get('action'))}|{sev}|" + " ".join(f"{k}={_cef_ext(v)}" for k, v in ext.items()
                                                                      if v not in (None, "")))
 
@@ -117,7 +119,7 @@ def leef_incident(f: dict) -> str:
         "dataTypes": ",".join(f.get("data_types") or []),
     }
     body = "\t".join(f"{k}={_cef_ext(v)}" for k, v in fields.items() if v not in (None, ""))
-    return f"LEEF:2.0|DLPPrototype|SmartDLP|{PRODUCT_VERSION}|{rule.get('id', 'incident')}|{body}"
+    return f"LEEF:2.0|{LEEF_VENDOR}|{LEEF_PRODUCT}|{PRODUCT_VERSION}|{rule.get('id', 'incident')}|{body}"
 
 
 def syslog_frame(msg: str, severity: str = "high", app: str = "dlp", host: str | None = None) -> str:
@@ -130,20 +132,20 @@ def syslog_frame(msg: str, severity: str = "high", app: str = "dlp", host: str |
 def webhook_body(f: dict, fmt: str, console_url: str | None) -> dict:
     link = f"{console_url.rstrip('/')}/#incident={f['id']}" if console_url else None
     rules = ", ".join(f"{r['id']} {r['name']}" for r in f["rules"])
-    title = f"DLP {f['severity']} incident {f['id']}: {rules or 'policy match'}"
+    title = f"{PRODUCT_NAME} {f['severity']} incident {f['id']}: {rules or 'policy match'}"
     lines = [f"User: {f.get('user') or '-'}", f"Channel: {f.get('channel')} ({f.get('event_type')})",
              f"Destination: {f.get('destination') or '-'}",
              f"Action: {f.get('policy_action')} -> {f.get('applied_action')} ({f.get('mode')} mode)",
              f"Outcome: {f.get('outcome')}", f"Data types: {', '.join(f['data_types']) or '-'}"]
     if fmt == "slack":
-        return {"text": title + "\n" + "\n".join(lines) + (f"\n<{link}|Open in the DLP console>" if link else "")}
+        return {"text": title + "\n" + "\n".join(lines) + (f"\n<{link}|Open in {PRODUCT_NAME}>" if link else "")}
     if fmt == "teams":   # Adaptive Card through a Teams workflow / incoming webhook
         body = [{"type": "TextBlock", "text": title, "weight": "Bolder", "wrap": True}] + \
                [{"type": "TextBlock", "text": ln, "wrap": True, "spacing": "None"} for ln in lines]
         card = {"type": "AdaptiveCard", "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
                 "version": "1.4", "body": body}
         if link:
-            card["actions"] = [{"type": "Action.OpenUrl", "title": "Open in the DLP console", "url": link}]
+            card["actions"] = [{"type": "Action.OpenUrl", "title": f"Open in {PRODUCT_NAME}", "url": link}]
         return {"type": "message", "attachments": [{"contentType": "application/vnd.microsoft.card.adaptive",
                                                     "content": card}]}
     return {"event": "dlp.incident.created", "incident": f, "link": link}
@@ -411,7 +413,7 @@ class Notifier:
     def _send_mail(self, f: dict) -> None:
         m = EmailMessage()
         rules = ", ".join(r["id"] for r in f["rules"])
-        m["Subject"] = f"[DLP {f['severity']}] {f['id']} {rules}"
+        m["Subject"] = f"[{PRODUCT_NAME} {f['severity']}] {f['id']} {rules}"
         m["From"], m["To"] = self.mail_from, ", ".join(self.mail_to)
         link = f"{self.console_url.rstrip('/')}/#incident={f['id']}" if self.console_url else "(set DLP_CONSOLE_URL)"
         m.set_content("\n".join([

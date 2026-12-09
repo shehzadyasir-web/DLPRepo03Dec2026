@@ -1,20 +1,20 @@
 :root {
   color-scheme: light;
   --font: "Inter", system-ui, -apple-system, sans-serif;
-  --sidebar-bg: #16004d;
-  --sidebar-text: #f5f3ff;
-  --sidebar-muted: #8679a4;
-  --sidebar-hover: #2a1470;
-  --sidebar-active: #5e15d4;
-  --page-bg: #f7f6fb;
+  --sidebar-bg: #0a162d;
+  --sidebar-text: #f5f8fa;
+  --sidebar-muted: #94a3b8;
+  --sidebar-hover: #132a4a;
+  --sidebar-active: #14b8a6;
+  --page-bg: #f4f7fa;
   --card-bg: #ffffff;
   --border: #e8e6f0;
-  --text: #16004d;
+  --text: #0a162d;
   --text-secondary: #50507d;
   --text-muted: #8d8ca7;
-  --accent: #5e15d4;
-  --accent-soft: #f3ecfd;
-  --accent-bar: #a480e1;
+  --accent: #0d9488;
+  --accent-soft: #ccfbf1;
+  --accent-bar: #14b8a6;
   --chart-b: #ecbb82;
   --chart-grid: #e4e2ee;
   --trend-up-bg: #dcfce7;
@@ -45,10 +45,10 @@
 
 :root.dark {
   color-scheme: dark;
-  --sidebar-bg: #110033;
-  --page-bg: #0d0818;
-  --card-bg: #161028;
-  --border: #2a2150;
+  --sidebar-bg: #050d18;
+  --page-bg: #060b14;
+  --card-bg: #0f172a;
+  --border: #1e293b;
   --text: #f5f3ff;
   --text-secondary: #c4bdd8;
   --text-muted: #a39bb8;

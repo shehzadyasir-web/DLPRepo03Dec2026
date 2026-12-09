@@ -48,7 +48,7 @@ def load_presets() -> list[dict]:
                 "url": "https://splunk.example:8088",
                 "auth_secret_env": "DLP_SPLUNK_HEC_TOKEN",
                 "splunk_index": "dlp",
-                "splunk_sourcetype": "smartdlp",
+                "splunk_sourcetype": "datawarden",
                 "filters": {"kinds": ["audit", "incident"], "min_severity": "low"},
             },
         },

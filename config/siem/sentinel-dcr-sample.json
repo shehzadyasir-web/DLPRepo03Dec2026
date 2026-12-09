@@ -1,7 +1,7 @@
 {
   "location": "eastus",
   "properties": {
-    "description": "SmartDLP audit and incident events (ECS JSON) — replace placeholders before deploy",
+    "description": "DataWarden audit and incident events (ECS JSON) — replace placeholders before deploy",
     "dataCollectionEndpointId": "/subscriptions/<SUB>/resourceGroups/<RG>/providers/Microsoft.Insights/dataCollectionEndpoints/<DCE_NAME>",
     "streamDeclarations": {
       "Custom-DLPLogs": {

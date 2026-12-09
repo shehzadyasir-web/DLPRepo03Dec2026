@@ -1,6 +1,6 @@
-# SmartDLP competitor roadmap (vs Scopd, Acronis, Symantec, FortiDLP)
+# DataWarden competitor roadmap (vs Scopd, Acronis, Symantec, FortiDLP)
 
-**Product:** SmartDLP (this repository). Status vocabulary matches `docs/FEATURE-MATRIX.md`  
+**Product:** DataWarden (this repository). Status vocabulary matches `docs/FEATURE-MATRIX.md`  
 (Verified, Verified (sim), Partial, Blocked, Not implemented).  
 **Privacy:** keystroke logging, face recognition, screen-photo detection, watermarking → **out of scope** (PDPA).  
 **Phase 2** is **in progress** (stacked on `cursor/phase1-complete-709a` @ `f003a01`). Do not merge until owner sign-off.

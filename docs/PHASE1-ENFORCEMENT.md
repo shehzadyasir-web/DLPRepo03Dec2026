@@ -1,6 +1,6 @@
 # Phase 1: enforcement actions and channels
 
-SmartDLP maps competitor **allow / monitor / warn / block / quarantine** to this codebase as follows.
+DataWarden maps competitor **allow / monitor / warn / block / quarantine** to this codebase as follows.
 
 ## Channel mode vs rule action
 

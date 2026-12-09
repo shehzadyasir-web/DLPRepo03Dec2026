@@ -1,4 +1,4 @@
-# DLP prototype: network, email, endpoint and cloud
+# DataWarden — network, email, endpoint and cloud DLP
 
 An end-to-end Data Loss Prevention prototype. It ingests synthetic events from **four channels**
 (network telemetry, outbound email, removable media on endpoints, and **cloud**: SaaS apps plus cloud

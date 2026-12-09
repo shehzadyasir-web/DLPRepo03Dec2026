@@ -1,4 +1,4 @@
-// DLP Console - vanilla JS, no build step. All untrusted strings go through textContent (no innerHTML).
+// DataWarden legacy console - vanilla JS, no build step. All untrusted strings go through textContent (no innerHTML).
 "use strict";
 const $ = (s) => document.querySelector(s);
 const state = { token: null, me: null, cursor: null, items: [], sel: new Set() };
@@ -212,7 +212,7 @@ function showTab(name) {
   for (const v of document.querySelectorAll(".view")) v.hidden = v.id !== `view-${name}`;
   const [title, sub] = PAGES[name] || [name, ""];
   $("#page-title").textContent = title; $("#page-sub").textContent = sub;
-  document.title = `${title} · DLP Console`;
+  document.title = `${title} · DataWarden`;
   closeDrawer();
   ({ overview: refreshOverview, incidents: refreshIncidents, policy: refreshPolicy, health: refreshHealth, audit: refreshAudit,
      reports: () => window.DLPReports.show(), users: refreshUsers,

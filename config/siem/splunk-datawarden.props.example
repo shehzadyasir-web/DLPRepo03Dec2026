@@ -1,0 +1,18 @@
+# Splunk: sourcetype datawarden (default HEC preset). Legacy alias smartdlp — keep [smartdlp] in props.conf for older indexes.
+[datawarden]
+SHOULD_LINEMERGE = false
+LINE_BREAKER = ([\r\n]+)\d+\s
+TIME_PREFIX = "@timestamp":"
+TIME_FORMAT = %Y-%m-%dT%H:%M:%S.%3N%Z
+KV_MODE = json
+MAX_TIMESTAMP_LOOKAHEAD = 32
+TRUNCATE = 99999
+
+[smartdlp]
+SHOULD_LINEMERGE = false
+LINE_BREAKER = ([\r\n]+)\d+\s
+TIME_PREFIX = "@timestamp":"
+TIME_FORMAT = %Y-%m-%dT%H:%M:%S.%3N%Z
+KV_MODE = json
+MAX_TIMESTAMP_LOOKAHEAD = 32
+TRUNCATE = 99999

@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Me, api, setToken } from "../api";
 import { OidcBrowserConfig, ssoCompleteFromSearch, ssoStart } from "../lib/sso";
+import BrandLogo from "../components/BrandLogo";
 
 type LoginResp = {
   status: string;
@@ -35,6 +36,10 @@ export default function LoginPage({ onLogin }: { onLogin: (m: Me) => void }) {
     setToken(token);
     onLogin(await api<Me>("/api/me"));
   }
+
+  useEffect(() => {
+    document.title = "DataWarden";
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -115,7 +120,7 @@ export default function LoginPage({ onLogin }: { onLogin: (m: Me) => void }) {
     return (
       <div className="login-shell">
         <div className="login-brand">
-          <h1 style={{ margin: 0, fontSize: 32 }}>DLP Console</h1>
+          <BrandLogo variant="full" className="brand-logo-login" />
           <p style={{ color: "var(--sidebar-muted)", maxWidth: 360 }}>Store these recovery codes in a secure location. MFA remains mandatory.</p>
         </div>
         <div className="login-form-wrap">
@@ -236,9 +241,8 @@ function SsoDivider() {
 function MotionBrand() {
   return (
     <div className="login-brand">
-      <span className="brand-mark" style={{ width: 48, height: 48, marginBottom: 24 }} aria-hidden />
-      <h1 style={{ margin: 0, fontSize: 36, fontWeight: 700 }}>DLP Console</h1>
-      <p style={{ color: "var(--sidebar-muted)", fontSize: 16, maxWidth: 400, lineHeight: 1.5 }}>
+      <BrandLogo variant="full" className="brand-logo-login-hero" />
+      <p style={{ color: "var(--sidebar-muted)", fontSize: 16, maxWidth: 400, lineHeight: 1.5, marginTop: 24 }}>
         Monitor data movement across email, web, endpoints, and cloud. Investigation-first workspace with mandatory MFA.
       </p>
     </div>

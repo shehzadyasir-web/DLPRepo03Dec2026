@@ -1,4 +1,4 @@
-// Company DLP - content script. Intercepts pastes, file uploads (file pickers and drag-and-drop), web-form
+// DataWarden Browser Guard - content script. Intercepts pastes, file uploads (file pickers and drag-and-drop), web-form
 // submissions and AI-chat prompt submissions BEFORE the page receives them, asks the local DLP agent for a verdict,
 // and only then lets the action continue. Verdicts: allow | alert | warn | justify | block_override | block.
 (() => {

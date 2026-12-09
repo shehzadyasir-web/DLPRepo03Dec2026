@@ -348,7 +348,7 @@ func cmdRemove(action string, args []string) error {
 		}
 	} else {
 		if *code == "" {
-			fmt.Printf("This computer is protected by the company DLP agent.\n")
+			fmt.Printf("This computer is protected by %s Endpoint Agent.\n", productName)
 			fmt.Printf("To %s it, ask IT for an approval code for host %s (agent id %s).\nCode: ", action, hostName(), cfg.AgentID)
 			line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 			*code = strings.TrimSpace(line)

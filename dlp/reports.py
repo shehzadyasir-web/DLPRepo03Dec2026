@@ -326,7 +326,9 @@ class Reports:
         c = canvas.Canvas(buf, pagesize=letter)
         y = 750
         c.setFont("Helvetica-Bold", 14)
-        c.drawString(72, y, "DLP incident summary report")
+        from .brand import PRODUCT_NAME
+
+        c.drawString(72, y, f"{PRODUCT_NAME} incident summary report")
         y -= 24
         c.setFont("Helvetica", 10)
         c.drawString(72, y, f"Range: {s['range']['from']} to {s['range']['to']}")

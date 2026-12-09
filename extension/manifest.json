@@ -1,8 +1,14 @@
 {
   "manifest_version": 3,
-  "name": "Company DLP",
-  "version": "1.0.2",
-  "description": "Checks pastes, uploads and AI-chat prompts against company data protection policy before they are sent. Works with the DLP endpoint agent.",
+  "name": "DataWarden Browser Guard",
+  "version": "1.0.3",
+  "description": "Checks pastes, uploads and AI-chat prompts against DataWarden policy before they are sent. Works with the DataWarden endpoint agent.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyhuPsy7Ae0ey8oN4KvAZ5QQJlrmAB7UEucJo2KQgBJBD7SDfk3UOH1Y9TZGIFqM4Po0yqpiAWfqIYw7LlhYqkEz2Mman+oL9UO4Oor38vkYWvS49QirBe8G8ZI1BF+wpvvQcW8JHifMzlN9sS/qEIMgKVmUj7QdOzUNdMnH0grOd799j7WMbHDiavYXaFzPJt0bMwp3KuEVhguaDnCBEe3VGAHET7mu576sB693uh7Sga5h02ny8qtE5EfTtMuTotyUQsuYPohlFWBbHmcIM70x6dMA3ewjgftiC+mC3I3NH9OH0uXr9iHeS0oCRU9RnMJAXD8h46+yPoHkaEzmGWQIDAQAB",
   "permissions": [
     "nativeMessaging"

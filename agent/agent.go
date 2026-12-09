@@ -892,7 +892,7 @@ func (a *Agent) coach(ev map[string]any, d *Decision, path string) string {
 	if d.EffectiveAction == "justify" {
 		return a.coachJustify(ev, d, path, sha, base)
 	}
-	keep, answered := askUser("Data Loss Prevention", base)
+	keep, answered := askUser(coachingDialogTitle, base)
 	if answered && !keep {
 		act := a.quarantineVerified(path, sha, d.Rules, d.Incident)
 		if act == "quarantined" {
@@ -908,7 +908,7 @@ func (a *Agent) coach(ev map[string]any, d *Decision, path string) string {
 func (a *Agent) coachJustify(ev map[string]any, d *Decision, path, sha, base string) string {
 	msg := base + "\n\nTo keep this file, enter a business justification of at least 10 characters. It is recorded with the incident."
 	for attempt := 0; attempt < 3; attempt++ {
-		text, keep, answered := askUserJustify("Data Loss Prevention", msg)
+		text, keep, answered := askUserJustify(coachingDialogTitle, msg)
 		if !answered {
 			outcome, detail := keptOutcome(false)
 			a.reportOutcome(d.Incident, outcome, detail)
@@ -1107,11 +1107,12 @@ func (a *Agent) quarantine(path string, rules []string, incident string) string 
 	a.removed[path] = a.now()
 	delete(a.processed, path)
 	a.mu.Unlock()
-	note := fmt.Sprintf("This file was removed from the drive by the company DLP policy (%s).\r\nIncident: %s\r\n"+
-		"Contact the IT/Security help desk if you need it for a business reason.\r\n", strings.Join(rules, ", "), incident)
+	note := fmt.Sprintf("This file was removed from the drive by %s policy (%s).\r\nIncident: %s\r\n"+
+		"Contact the IT/Security help desk if you need it for a business reason.\r\n",
+		policyMessageOrg, strings.Join(rules, ", "), incident)
 	_ = os.WriteFile(path+blockedSuffix, []byte(note), 0o644)
 	a.log.Printf("QUARANTINED %s -> %s (rules %v, incident %s)", path, dst, rules, incident)
-	notifyUser("Data Loss Prevention", "A file you copied to removable storage was blocked by company policy: "+
+	notifyUser(coachingDialogTitle, "A file you copied to removable storage was blocked by company policy: "+
 		filepath.Base(path)+"\n\nIncident "+incident+". Contact the help desk if you need it.")
 	return "quarantined"
 }

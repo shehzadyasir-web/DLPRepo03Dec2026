@@ -279,7 +279,7 @@ func (h *userHelper) finish(d Drive, p, sha string, rec map[string]any, remove b
 			delete(h.done, p)
 		} else if err := moveFile(p, dst); err == nil {
 			delete(h.done, p) // F18: the same file copied there again must be inspected again
-			_ = os.WriteFile(p+blockedSuffix, []byte("This file was moved back to your PC by the company DLP policy: "+dst+"\r\n"), 0o644)
+			_ = os.WriteFile(p+blockedSuffix, []byte("This file was moved back to your PC by "+policyMessageOrg+" policy: "+dst+"\r\n"), 0o644)
 			rec["outcome"] = "removed_after_write"
 			rec["outcome_detail"] = "moved out of " + d.Destination + " to " + dst // the sync-folder case adds the upload note below
 			if d.kind() == "cloud_sync_copy" {

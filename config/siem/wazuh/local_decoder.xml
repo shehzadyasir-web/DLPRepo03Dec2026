@@ -1,4 +1,4 @@
-<!-- Sample Wazuh decoder for SmartDLP ECS JSON in syslog (demo only). -->
+<!-- Sample Wazuh decoder for DataWarden ECS JSON in syslog (demo only). -->
 <decoder name="smartdlp-json">
   <prematch>^\s*\{</prematch>
   <plugin_decoder>JSON_Decoder</plugin_decoder>

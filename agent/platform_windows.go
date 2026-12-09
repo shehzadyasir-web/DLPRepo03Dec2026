@@ -27,7 +27,7 @@ import (
 
 const (
 	serviceName    = "DLPAgent"
-	serviceDisplay = "DLP Endpoint Agent"
+	serviceDisplay = "DataWarden Endpoint Agent"
 	serviceDesc    = "Company data loss prevention agent: monitors removable storage and reports to the DLP server. " +
 		"Protected: stopping or removing it requires IT approval."
 	uninstallKey = `SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\DLPAgent`
@@ -167,7 +167,7 @@ func fileBirth(fi os.FileInfo) int64 {
 	return 0
 }
 func programDir() string {
-	return filepath.Join(envOr("ProgramFiles", `C:\Program Files`), "DLP Agent")
+	return filepath.Join(envOr("ProgramFiles", `C:\Program Files`), agentInstallDir)
 }
 func osName() string { return "windows" }
 

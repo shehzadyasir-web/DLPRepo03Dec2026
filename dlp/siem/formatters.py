@@ -5,6 +5,7 @@ import datetime as dt
 import json
 from typing import Any
 
+from ..brand import LEEF_PRODUCT, LEEF_VENDOR
 from ..notify import CEF_SEVERITY, PRODUCT_VERSION, cef_audit, cef_incident, incident_fields, leef_incident, syslog_frame
 
 SEVERITY_RANK = {"low": 1, "medium": 2, "high": 3, "critical": 4}
@@ -30,7 +31,7 @@ def leef_audit(e: dict) -> str:
     }
     body = "\t".join(f"{k}={_cef_ext(v)}" for k, v in fields.items() if v not in (None, ""))
     act = str(e.get("action") or "audit")
-    return f"LEEF:2.0|DLPPrototype|SmartDLP|{PRODUCT_VERSION}|audit:{act}|{body}"
+    return f"LEEF:2.0|{LEEF_VENDOR}|{LEEF_PRODUCT}|{PRODUCT_VERSION}|audit:{act}|{body}"
 
 
 def ecs_event(kind: str, payload: dict, *, hostname: str | None = None) -> dict:
