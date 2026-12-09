@@ -12,6 +12,7 @@ export const UAM_EVENT_LABELS: Record<string, string> = {
   clipboard_copy: "Clipboard copy",
   rdp_clipboard: "RDP redirected clipboard",
   inspection_missed: "Inspection timeout (fail-open)",
+  log_sensitive_data: "Sensitive data in logs",
 };
 
 export function uamLabel(eventType: string | undefined): string {

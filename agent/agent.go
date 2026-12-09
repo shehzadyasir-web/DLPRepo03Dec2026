@@ -107,6 +107,7 @@ type Agent struct {
 	exeHash        string
 	exePath        string
 	runMode        string // "console" or "installed-service"; empty if the process did not set it
+	logwatch       *logWatcher
 
 	// test hooks
 	now        func() time.Time
@@ -141,6 +142,7 @@ func newAgent(dir string) (*Agent, error) {
 			a.srv.Store(&sc)
 		}
 	}
+	initLogWatch(a)
 	return a, nil
 }
 
@@ -216,6 +218,10 @@ func (a *Agent) runReportingLoop() {
 				}
 			}
 			a.processPending()
+			if tick%5 == 0 && a.logwatch != nil {
+				a.logwatch.poll(a, true)
+				a.checkWindowsLogClears()
+			}
 		}
 	}
 	a.mu.Lock()

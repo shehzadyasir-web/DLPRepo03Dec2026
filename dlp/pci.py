@@ -249,9 +249,30 @@ class PciCompliance:
             f"{', '.join(weak[:5]) or 'none'}; tamper events to review: {', '.join(tampered[:5]) or 'none'}. "
             "Stop/uninstall needs SYSTEM, an authorized IT group, or a two-person approved code.",
             "Customer removes local admin rights on endpoints.")
-        add("10.4.1.1", "Automated review of logs/events", PASS,
-            "Detections, coverage gaps and reports are produced automatically; Reports tab and PCI tab.",
-            "DLP supports")
+        lm = (pol.raw.get("endpoint") or {}).get("log_monitor") or {} if pol else {}
+        log_mon_on = bool(lm.get("enabled"))
+        log_inc = int(self.store.db.execute(
+            "SELECT COUNT(*) AS n FROM incidents WHERE event_type = ?", ("log_sensitive_data",))[0]["n"])
+        add("3.3.1 / 3.5.1 (log paths)", "Account data in application/system logs detected and masked",
+            FAIL if log_mon_on and not rule_on("R-LOG-001") else (
+                ACTION if log_mon_on and log_inc == 0 else (
+                    PASS if rule_on("R-LOG-001") and log_mon_on else INFO)),
+            f"log_monitor.enabled={log_mon_on}; R-LOG-001 {'enabled' if rule_on('R-LOG-001') else 'MISSING'}; "
+            f"{log_inc} log_sensitive_data incident(s) with masked evidence.",
+            "Enable endpoint.log_monitor when operating log review.")
+        log_tamper = int(self.store.db.execute(
+            "SELECT COUNT(*) AS n FROM audit_log WHERE action = ? AND lower(detail_json) LIKE ?",
+            ("agent.tamper", "%log_integrity%"))[0]["n"])
+        add("10.3.2 / 10.3.4 (watched logs)", "Watched log deletion/truncation/clear detected",
+            ACTION if log_tamper else (PASS if bool(lm.get("integrity_enabled")) else INFO),
+            f"log integrity monitoring {'on' if lm.get('integrity_enabled') else 'off'}; "
+            f"{log_tamper} tamper audit(s) for log_integrity.",
+            "SIEM forwarding: " + (af_ev if af else "not configured"))
+        add("10.4.1.1", "Automated review of logs/events for sensitive data",
+            FAIL if log_mon_on and not rule_on("R-LOG-001") else (
+                PASS if rule_on("R-LOG-001") and log_mon_on else ACTION if log_mon_on else INFO),
+            f"Ingested log review incidents: {log_inc}; policy paths configured: {len(lm.get('paths') or [])}.",
+            "DLP supports continuous tail of configured paths.")
 
         # Requirement 12 - scope and incident response
         cde = (pol.org.cde_locations if pol else []) or []

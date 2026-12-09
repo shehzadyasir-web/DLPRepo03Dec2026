@@ -82,6 +82,10 @@ type Bundle struct {
 	InspectAllUploads          bool   `json:"browser_inspect_all_uploads"`
 	ClipboardImageOcrEnabled   bool   `json:"clipboard_image_ocr_enabled"`
 	EndpointOcrEnabled         bool   `json:"endpoint_ocr_enabled"`
+	LogMonitorEnabled          bool   `json:"log_monitor_enabled"`
+	LogIntegrityEnabled        bool   `json:"log_integrity_enabled"`
+	LogMonitorPaths            []string `json:"log_monitor_paths"`
+	LogMonitorExcludes         []string `json:"log_monitor_excludes"`
 	ScreenshotOnViolation bool                        `json:"screenshot_on_violation"`
 	ShadowCopyOnViolation bool                        `json:"shadow_copy_on_violation"`
 	ScreenshotMaxBytes    int64                       `json:"screenshot_max_bytes"`

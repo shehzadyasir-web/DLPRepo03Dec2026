@@ -121,6 +121,15 @@ func extractBytesOpts(name, ext string, data []byte, depth int, opts ExtractOpti
 	case textExt[ext] || looksText(data):
 		return decodeText(data), false, nil, ""
 	}
+	if t, enc, why := legacyExtract(name, ext, data); t != "" || enc || why != "" {
+		if enc {
+			return "", true, nil, ""
+		}
+		if t != "" {
+			return t, false, nil, ""
+		}
+		return "", false, nil, why
+	}
 	return "", false, nil, "binary format not inspected (hash and metadata only)"
 }
 

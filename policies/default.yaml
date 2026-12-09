@@ -67,6 +67,12 @@ endpoint:
     image_ocr_enabled: false
   # PDPA: endpoint Tesseract OCR (images / scanned PDFs) is off by default.
   ocr_enabled: false
+  # Log monitoring (PCI 10.x / 3.x, RMiT): off by default; enable paths when operating log review.
+  log_monitor:
+    enabled: false
+    integrity_enabled: false
+    paths: []            # e.g. /var/log/nginx/*.log, C:\ProgramData\*\logs\*.log
+    excludes: [cache, tmp]
   browser:
     # pre-submit inspection of prompts, pastes and uploads on these generative-AI sites (extension + agent)
     ai_domains: [chatgpt.com, chat.openai.com, gemini.google.com, claude.ai, copilot.microsoft.com,
@@ -160,6 +166,14 @@ rules:
     when: {identifiers: [iban, customer_accounts], min_matches: 1,
            not_event_types: [ai_prompt, browser_paste, browser_upload, browser_form]}
     scope: {external_only: true}
+
+  - id: R-LOG-001
+    name: Sensitive data in application or system logs
+    severity: high
+    action: alert
+    channels: [endpoint]
+    when: {identifiers: [pci_card, pci_cvv, pci_pin, pci_track_data, credentials, my_mykad, us_ssn], min_matches: 1,
+           event_types: [log_sensitive_data]}
 
   - id: R-CRED-005
     name: Credentials or private keys leaving the organization

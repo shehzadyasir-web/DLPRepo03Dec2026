@@ -43,6 +43,7 @@ HEARTBEAT_SECONDS = 60
 STALE_AFTER_SECONDS = 5 * HEARTBEAT_SECONDS        # 5 missed heartbeats -> coverage gap
 ACTIONS = ("uninstall", "stop")
 TAMPER_KINDS = {"update_rejected", "bad_code", "config_changed", "protection_weakened", "service_stop", "binary_changed",
+                "log_integrity",
                 "clock_skew", "queue_dropped", "uninstall_authorized", "stop_authorized", "inbox_missing"}
 
 
@@ -301,6 +302,12 @@ class FleetMixin:
                    "clipboard_image_ocr_enabled": bool(
                        ((pol.raw.get("endpoint") or {}).get("clipboard") or {}).get("image_ocr_enabled", False)),
                    "endpoint_ocr_enabled": bool((pol.raw.get("endpoint") or {}).get("ocr_enabled", False)),
+                   "log_monitor_enabled": bool(((pol.raw.get("endpoint") or {}).get("log_monitor") or {}).get("enabled", False)),
+                   "log_integrity_enabled": bool(
+                       ((pol.raw.get("endpoint") or {}).get("log_monitor") or {}).get(
+                           "integrity_enabled", ((pol.raw.get("endpoint") or {}).get("log_monitor") or {}).get("enabled", False))),
+                   "log_monitor_paths": list(((pol.raw.get("endpoint") or {}).get("log_monitor") or {}).get("paths") or []),
+                   "log_monitor_excludes": list(((pol.raw.get("endpoint") or {}).get("log_monitor") or {}).get("excludes") or []),
                    "browser_inspect_all_uploads": bool(browser.get("inspect_all_uploads", True)),
                    "screenshot_on_violation": bool(ep.screenshot_on_violation),
                    "shadow_copy_on_violation": bool(ep.shadow_copy_on_violation),

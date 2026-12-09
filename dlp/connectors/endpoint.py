@@ -54,6 +54,7 @@ OS_COVERAGE: dict[str, dict[str, dict[str, str]]] = {
 
 # endpoint event types beyond removable media (see docs/AGENT.md "channels")
 CONTENT_EVENTS = {"browser_upload", "browser_paste", "browser_form", "ai_prompt", "network_share_copy", "cloud_sync_copy", "print_job",
+                  "log_sensitive_data",
                   # dlp-clipguard.exe (native C++ user-session component, agent/native/)
                   "clipboard_copy", "rdp_clipboard",
                   "violation_screenshot",  # Phase 2: image at violation moment (policy screenshot_on_violation)
@@ -237,8 +238,12 @@ class EndpointConnector(Connector):
                 part = ContentPart(name, None, r.get("size", 0), r.get("sha256"), (r.get("labels") or []), False,
                                    r.get("content_note") or "metadata only")
                 vis = Visibility.METADATA_ONLY
+            attrs = {"os": os_name, "app": r.get("app"), "url": r.get("url"), "device_group": r.get("device_group"),
+                     **_agent_ctx(r)}
+            if r["type"] == "log_sensitive_data":
+                attrs.update({"log_path": r.get("log_path"), "log_line": r.get("log_line"),
+                              "match_kind": r.get("match_kind")})
             return DlpEvent(Channel.ENDPOINT, "endpoint-agent", r["type"], r["ts"], r.get("user"),
                             r.get("groups", []), r["host"], dest, [dest], None, [part], vis, int(r.get("size", 0)),
-                            r.get("id"), {"os": os_name, "app": r.get("app"), "url": r.get("url"),
-                                          "device_group": r.get("device_group"), **_agent_ctx(r)})
+                            r.get("id"), attrs)
         raise ValueError(f"unknown endpoint event type {r.get('type')!r}")

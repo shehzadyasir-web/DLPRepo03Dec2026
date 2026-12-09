@@ -399,7 +399,8 @@ class Store:
     def list_incidents(self, channels: list[str] | None = None, severity: str | None = None,
                        status: str | None = None, assignee: str | None = None, q: str | None = None,
                        allowed_channels: list[str] | None = None, before_seq: int | None = None,
-                       limit: int = 50, outcome: str | None = None) -> dict:
+                       limit: int = 50, outcome: str | None = None,
+                       event_types: list[str] | None = None) -> dict:
         """Keyset-paginated listing. Returns {"items": [...], "next_cursor": seq|None}.
 
         severity, status and outcome accept a comma-separated list (queue chips).
@@ -419,11 +420,14 @@ class Store:
         elif assignee:
             sql += " AND assignee = ?"
             args.append(assignee)
+        if event_types:
+            sql += f" AND event_type IN ({','.join('?' * len(event_types))})"
+            args += list(event_types)
         if q:
             like = f"%{q.lower()}%"
             sql += (" AND (lower(user_id) LIKE ? OR lower(destination) LIKE ? "
-                    "OR lower(CAST(rules AS TEXT)) LIKE ?)")
-            args += [like, like, like]
+                    "OR lower(CAST(rules AS TEXT)) LIKE ? OR lower(event_type) LIKE ?)")
+            args += [like, like, like, like]
             sid = parse_incident_id(q)
             if sid:
                 sql = sql[:-1] + " OR seq = ?)"

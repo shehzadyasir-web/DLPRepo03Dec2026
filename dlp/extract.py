@@ -181,6 +181,13 @@ def extract(name: str, data: bytes) -> Extracted:
         return Extracted(None, f"extraction timed out after {TIMEOUT}s")
     except Exception as e:  # noqa: BLE001 - never fail the pipeline because of a hostile file
         return Extracted(None, f"extraction failed: {type(e).__name__}")
+    from .legacy_extract import extract_legacy
+
+    leg, why = extract_legacy(name, data)
+    if leg:
+        return Extracted(leg, method="legacy")
+    if why:
+        return Extracted(None, why)
     return Extracted(None, f"unsupported format '{ext or 'none'}'")
 
 

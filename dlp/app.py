@@ -168,9 +168,23 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
             pass
         demo_hb = DemoHeartbeatService(agents, enabled=True)
         demo_hb.start()
+    from .log_monitor import LogMonitorService
+    from .models import Channel
+    from .rbac import Principal
+    from .store import utcnow
+
+    def _log_monitor_ingest(path, line_no, masked, kind):
+        ev = {"type": "log_sensitive_data", "id": f"log-{line_no}-{int(time.time())}", "ts": utcnow(),
+              "user": "system@acme.example", "host": "dlp-server", "os": "linux",
+              "destination": f"log:{path}", "content": masked, "log_path": str(path), "log_line": line_no,
+              "match_kind": kind}
+        svc.ingest(Channel.ENDPOINT, ev, Principal("log-monitor", ["ingest_service"], [], auth_method="device"))
+
+    log_mon = LogMonitorService(store, lambda: svc.policy_service.current()[0], data_dir, ingest_cb=_log_monitor_ingest)
+    log_mon.start()
     app.config.update(SVC=svc, STORE=store, DIRECTORY=directory, DEV=dev, DB=db, SETTINGS=cfg, AUTHN=authn,
                       ACCOUNTS=accounts, PCI=pci, AGENTS=agents, NOTIFIER=notify, AUDIT_FORWARD=audit_fwd,
-                      SIEM_FORWARD=siem_fwd, TICKETS=tickets, EDM=edm, DEMO_HEARTBEAT=demo_hb)
+                      SIEM_FORWARD=siem_fwd, TICKETS=tickets, EDM=edm, DEMO_HEARTBEAT=demo_hb, LOG_MONITOR=log_mon)
 
     def compliance_reports_for(channels: list[str] | None):
         return build_compliance_reports(
@@ -545,10 +559,11 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         a = request.args
         chans = [c for c in a.get("channel", "").split(",") if c] or None
         allowed = g.principal.channels or None
+        et = [x for x in (a.get("event_type") or "").split(",") if x] or None
         res = store.list_incidents(chans, a.get("severity") or None, a.get("status") or None,
                                    a.get("assignee") or None, a.get("q") or None, allowed,
                                    int(a["cursor"]) if a.get("cursor") else None, int(a.get("limit", 50)),
-                                   a.get("outcome") or None)
+                                   a.get("outcome") or None, et)
         return jsonify(res)
 
     @app.get("/api/incidents/<iid>")

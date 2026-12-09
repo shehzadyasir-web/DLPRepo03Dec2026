@@ -15,6 +15,7 @@ UAM_EVENT_LABELS: dict[str, str] = {
     "clipboard_copy": "Clipboard copy",
     "rdp_clipboard": "RDP redirected clipboard",
     "inspection_missed": "Inspection timeout (fail-open)",
+    "log_sensitive_data": "Sensitive data in logs",
 }
 
 

@@ -39,6 +39,7 @@ export default function IncidentsPage() {
   const [severity, setSeverity] = useState("");
   const [status, setStatus] = useState("");
   const [channel, setChannel] = useState("");
+  const [eventType, setEventType] = useState(() => params.get("event_type") || "");
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<IncidentDetail | null>(null);
   const [drawerBusy, setDrawerBusy] = useState(false);
@@ -52,6 +53,7 @@ export default function IncidentsPage() {
     if (severity) qs.set("severity", severity);
     if (status) qs.set("status", status);
     if (channel) qs.set("channel", channel);
+    if (eventType) qs.set("event_type", eventType);
     if (q.trim()) qs.set("q", q.trim());
     if (cursor) qs.set("cursor", String(cursor));
     try {
@@ -61,7 +63,7 @@ export default function IncidentsPage() {
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Load failed");
     }
-  }, [severity, status, channel, q]);
+  }, [severity, status, channel, eventType, q]);
 
   useEffect(() => { loadList(); }, [loadList]);
 
@@ -125,8 +127,21 @@ export default function IncidentsPage() {
             {CHANNELS.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
         </label>
+        <label>
+          <span className="muted">Activity</span>
+          <select value={eventType} onChange={(e) => setEventType(e.target.value)} style={{ display: "block" }}>
+            <option value="">All</option>
+            <option value="log_sensitive_data">Sensitive data in logs</option>
+          </select>
+        </label>
         <button type="submit">Apply</button>
       </form>
+      <div className="tab-row" style={{ marginBottom: 12 }}>
+        <button type="button" className={eventType === "log_sensitive_data" ? "on" : ""}
+          onClick={() => setEventType(eventType === "log_sensitive_data" ? "" : "log_sensitive_data")}>
+          Sensitive data in logs
+        </button>
+      </div>
       <div className={`incident-split${selected ? " with-drawer" : ""}`}>
         <div className="card table-wrap" style={{ overflowX: "auto" }}>
           <table className="grid table-clickable table-sticky">
