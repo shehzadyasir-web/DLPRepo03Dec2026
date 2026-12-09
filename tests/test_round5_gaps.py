@@ -1,6 +1,8 @@
 """Round 5 gap closures: OCR, clipboard images, RE2, GenAI, SAML fixture, PDF reports, load helper."""
 from __future__ import annotations
 
+pytest_plugins = ["test_agent"]
+
 import base64
 import io
 import json
@@ -172,6 +174,86 @@ def test_mixed_load_benchmark_smoke_inprocess():
         timeout=30,
     )
     assert out.returncode == 0
+
+
+def test_endpoint_ocr_policy_in_bundle(app, client):
+    client.post("/api/dev/load-fixtures", headers=H("sam"))
+    bundle = app.config["AGENTS"].policy_bundle({"agent_id": "win-demo-001", "device_group": None})
+    import base64
+    import json
+
+    payload = json.loads(base64.urlsafe_b64decode(bundle["bundle"].split(".")[1] + "=="))
+    assert payload.get("endpoint_ocr_enabled") is False
+
+
+def test_endpoint_ocr_offline_png_e2e(agent_bin, live, tmp_path):
+    if not __import__("shutil").which("tesseract"):
+        pytest.skip("tesseract required")
+    import yaml
+    from test_agent import AgentHost, Switch, wait
+
+    url, app, sw = live
+    raw = yaml.safe_load(app.config["STORE"].active_policy()["yaml"])
+    raw["endpoint"]["ocr_enabled"] = True
+    raw["channels"]["endpoint"]["mode"] = "monitor"
+    from dlp.rbac import Principal
+
+    svc = app.config["SVC"]
+    v = svc.submit_draft(yaml.safe_dump(raw, sort_keys=False), Principal("paul", ["policy_author"]), "endpoint ocr e2e")
+    svc.test_version(v, Principal("paul", ["policy_author"]))
+    svc.approve(v, Principal("priya", ["policy_approver"]), "ok")
+    device = {
+        "vid": "0781", "pid": "5567", "serial": "OCR-E2E-01", "vendor": "SanDisk", "product": "Cruzer",
+        "kind": "usb_mass_storage",
+    }
+    host = AgentHost(agent_bin, tmp_path, url, "WS-OCR", device)
+    host.env["DLPAGENT_SIM_SERVER_ONLINE"] = "0"
+    host.env["DLPAGENT_OCR"] = "1"
+    host.start()
+    try:
+        import base64
+        import json
+
+        def policy_ocr_on():
+            pub = host.data / "public" / "policy.bundle"
+            if not pub.exists():
+                return False
+            payload = json.loads(base64.urlsafe_b64decode(pub.read_text().split(".")[1] + "==").decode())
+            return payload.get("endpoint_ocr_enabled") is True
+
+        assert wait(policy_ocr_on, 25), "policy bundle missing endpoint_ocr_enabled"
+        sw.down = True
+        png = tmp_path / "card.png"
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import io,sys; from PIL import Image,ImageDraw,ImageFont\n"
+                "im=Image.new('RGB',(1000,200),(255,255,255)); d=ImageDraw.Draw(im)\n"
+                "f=ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',28)\n"
+                "d.text((24,70),'4111 1111 1111 1111',fill=(0,0,0),font=f)\n"
+                "im.save(sys.argv[1])",
+                str(png),
+            ],
+            capture_output=True,
+            timeout=30,
+        )
+        if proc.returncode != 0:
+            pytest.skip("Pillow render unavailable")
+        dest = host.usb / "card-offline.png"
+        dest.write_bytes(png.read_bytes())
+
+        def spool_has_pan():
+            spool = host.data / "spool"
+            if not spool.is_dir():
+                return False
+            blob = "".join(p.read_text(errors="replace") for p in spool.glob("*"))
+            return "4111" in blob
+
+        assert wait(spool_has_pan, 45), host.log()
+    finally:
+        host.stop()
+        sw.down = False
 
 
 def test_ocr_matrix_script_emits_json():

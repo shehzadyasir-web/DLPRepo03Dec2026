@@ -91,3 +91,17 @@ Classes: PAN, MyKad, IBAN, CNIC (detector hit on OCR text).
 | small_font | 1.000 | 1.000 | 4 | 0 | 0 |
 | dark_bg | 1.000 | 0.750 | 3 | 0 | 1 |
 | light_noise | 1.000 | 0.250 | 1 | 0 | 3 |
+
+## Endpoint agent OCR (measured, Linux CI / dev host)
+
+Same synthetic conditions as **Realistic image OCR** above (`agent/ocr_test.go` `TestAgentOCRRealisticMatrix`, `DLPAGENT_OCR=1`).
+
+| Corpus | Precision | Recall | TP | FN |
+|--------|-----------|--------|----|-----|
+| baseline + skew_8deg + skew_15deg (3 conditions) | 1.0 | 0.667 | 2 | 1 |
+
+Per-condition logs: `TestAgentOCRRealisticMatrix` (`agent/ocr_test.go`).
+
+Latency (one 1000×200 PNG, preprocessing + multi-PSM Tesseract child): **6546 ms/op**, **~7.2 MB alloc/op** (`BenchmarkAgentOCRLatency`, Linux, 2 iterations, measured `scripts/measure_agent_ocr.sh`).
+
+Bundled `tesseract` + `eng`/`msa` tessdata size is recorded at install pack time (`AGENT_OCR_BUNDLE_BYTES` in `scripts/measure_agent_ocr.sh`; workspace stub is 0 until installer packs files).

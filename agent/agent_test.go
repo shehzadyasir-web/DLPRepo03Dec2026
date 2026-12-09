@@ -160,7 +160,7 @@ func TestZipBombBounded(t *testing.T) {
 	w, _ := z.Create("bomb.txt")
 	w.Write(bytes.Repeat([]byte("A"), 80<<20))
 	z.Close()
-	_, _, _, reason := zipText(zb.Bytes(), 0)
+	_, _, _, reason := zipText(zb.Bytes(), 0, defaultExtractOptions())
 	if !strings.Contains(reason, "too large") {
 		t.Fatalf("zip bomb not bounded: %q", reason)
 	}

@@ -81,6 +81,7 @@ type Bundle struct {
 	SanctionedAIDomains   []string                    `json:"sanctioned_ai_domains"`
 	InspectAllUploads          bool   `json:"browser_inspect_all_uploads"`
 	ClipboardImageOcrEnabled   bool   `json:"clipboard_image_ocr_enabled"`
+	EndpointOcrEnabled         bool   `json:"endpoint_ocr_enabled"`
 	ScreenshotOnViolation bool                        `json:"screenshot_on_violation"`
 	ShadowCopyOnViolation bool                        `json:"shadow_copy_on_violation"`
 	ScreenshotMaxBytes    int64                       `json:"screenshot_max_bytes"`

@@ -300,6 +300,7 @@ class FleetMixin:
                    "sanctioned_ai_domains": browser.get("sanctioned_ai_domains", []),
                    "clipboard_image_ocr_enabled": bool(
                        ((pol.raw.get("endpoint") or {}).get("clipboard") or {}).get("image_ocr_enabled", False)),
+                   "endpoint_ocr_enabled": bool((pol.raw.get("endpoint") or {}).get("ocr_enabled", False)),
                    "browser_inspect_all_uploads": bool(browser.get("inspect_all_uploads", True)),
                    "screenshot_on_violation": bool(ep.screenshot_on_violation),
                    "shadow_copy_on_violation": bool(ep.shadow_copy_on_violation),

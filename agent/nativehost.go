@@ -304,14 +304,26 @@ func (h *nativeHost) inspect(req nmRequest) nmResponse {
 		if err != nil {
 			return nmResponse{ID: req.ID, Error: "bad image encoding"}
 		}
+		oopts := ExtractOptions{EndpointOcr: b.EndpointOcrEnabled, ServerOnline: serverReachable()}
 		if len(data) > 5<<20 {
 			evRec["content_note"] = "image larger than the server extraction limit"
-		} else if clip && !b.ClipboardImageOcrEnabled {
-			evRec["content_note"] = "clipboard image OCR disabled by policy"
-		} else {
+		} else if shouldDelegateServerOCR(int64(len(data)), oopts.ServerOnline) {
 			evRec["image_b64"] = imgB64
 			evRec["size"] = len(data)
 			evRec["sha256"] = sha256hex(data)
+		} else if oopts.EndpointOcr {
+			txt, note := agentOCR("clipboard.png", ".png", data)
+			evRec["size"] = len(data)
+			evRec["sha256"] = sha256hex(data)
+			if txt != "" {
+				t := truncateUTF8(txt, maxTextBytes)
+				ev.Text = &t
+				evRec["content"] = t
+			} else {
+				evRec["content_note"] = note
+			}
+		} else {
+			evRec["content_note"] = "endpoint OCR disabled by policy (PDPA default)"
 		}
 	}
 	if req.FileB64 != "" && imgB64 != req.FileB64 {
@@ -320,7 +332,8 @@ func (h *nativeHost) inspect(req nmRequest) nmResponse {
 			return nmResponse{ID: req.ID, Error: "bad file encoding"}
 		}
 		ext := strings.ToLower(filepath.Ext(req.FileName))
-		txt, enc, labels, reason := extractBytes(req.FileName, ext, data, 0)
+		oopts := ExtractOptions{EndpointOcr: b.EndpointOcrEnabled, ServerOnline: serverReachable()}
+		txt, enc, labels, reason := extractBytesOpts(req.FileName, ext, data, 0, oopts)
 		if labels == nil {
 			labels = []string{}
 		}
@@ -344,9 +357,13 @@ func (h *nativeHost) inspect(req nmRequest) nmResponse {
 	resp := nmResponse{ID: req.ID, Verdict: verdict, Rules: dec.Rules, OK: true, Policy: b.PolicyVersion,
 		Mode: b.EndpointMode, Inspected: ev.Text != nil || evRec["image_b64"] != nil}
 	if len(dec.Rules) == 0 {
-		if evRec["image_b64"] != nil && (!clip || b.ClipboardImageOcrEnabled) {
+		if evRec["image_b64"] != nil {
 			evRec["outcome"] = "completed"
 			evRec["outcome_detail"] = "image sent for server-side OCR"
+			_ = writeInbox(evRec)
+		} else if imgB64 != "" && ev.Text != nil && b.EndpointOcrEnabled && !serverReachable() {
+			evRec["outcome"] = "completed"
+			evRec["outcome_detail"] = "image inspected with endpoint OCR"
 			_ = writeInbox(evRec)
 		}
 		return resp // nothing sensitive locally: no coaching dialog

@@ -287,8 +287,10 @@ func (a *Agent) heartbeat() {
 	sc, err := a.client.Heartbeat(a.ctx, body)
 	if err != nil {
 		a.log.Printf("heartbeat failed: %v", err)
+		setServerOnline(false)
 		return
 	}
+	setServerOnline(true)
 	if path != "" {
 		if err := os.Remove(path); err != nil {
 			a.log.Print("shutdown audit: could not retire acknowledged batch")
@@ -738,7 +740,12 @@ func (a *Agent) maxContent() int64 {
 }
 
 func (a *Agent) processFile(d Drive, path string) {
-	fi := inspectFile(path, a.maxContent())
+	b := a.policy.Current()
+	opts := ExtractOptions{ServerOnline: serverReachable()}
+	if b != nil {
+		opts.EndpointOcr = b.EndpointOcrEnabled
+	}
+	fi := inspectFileOpts(path, a.maxContent(), opts)
 	ev := a.baseEvent(d.kind(), d)
 	ev["dst_path"] = filepath.ToSlash(path)
 	if d.kind() != "file_copy" {
@@ -759,7 +766,8 @@ func (a *Agent) processFile(d Drive, path string) {
 		ev["content_note"] = fi.Reason
 	}
 	// PDFs and images: the agent does not parse them; small ones go to the server's sandboxed extractor/OCR
-	if fi.Text == nil && !fi.Encrypted && serverExtractExt[strings.ToLower(filepath.Ext(path))] && fi.Size <= 5<<20 {
+	if fi.Text == nil && !fi.Encrypted && shouldDelegateServerOCR(fi.Size, opts.ServerOnline) &&
+		serverExtractExt[strings.ToLower(filepath.Ext(path))] {
 		if raw, err := os.ReadFile(path); err == nil && sha256hex(raw) == fi.SHA256 {
 			ev["file_b64"] = base64.StdEncoding.EncodeToString(raw)
 		}
@@ -781,6 +789,7 @@ func (a *Agent) baseEvent(kind string, d Drive) map[string]any {
 func (a *Agent) send(ev map[string]any, d *Drive, path string) {
 	res, err := a.client.Ingest([]map[string]any{ev})
 	if err != nil {
+		setServerOnline(false)
 		ev["offline"] = true
 		if d != nil && path != "" {
 			switch a.offlineDecision(ev, *d, path) {

@@ -65,6 +65,8 @@ endpoint:
   clipboard:
     # PDPA: server-side OCR of clipboard images is off by default (no screen capture).
     image_ocr_enabled: false
+  # PDPA: endpoint Tesseract OCR (images / scanned PDFs) is off by default.
+  ocr_enabled: false
   browser:
     # pre-submit inspection of prompts, pastes and uploads on these generative-AI sites (extension + agent)
     ai_domains: [chatgpt.com, chat.openai.com, gemini.google.com, claude.ai, copilot.microsoft.com,

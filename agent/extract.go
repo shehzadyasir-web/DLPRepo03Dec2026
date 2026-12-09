@@ -41,6 +41,10 @@ var textExt = map[string]bool{".txt": true, ".csv": true, ".tsv": true, ".log": 
 var ooxmlExt = map[string]bool{".docx": true, ".docm": true, ".xlsx": true, ".xlsm": true, ".pptx": true, ".pptm": true}
 
 func inspectFile(path string, maxBytes int64) fileInfo {
+	return inspectFileOpts(path, maxBytes, defaultExtractOptions())
+}
+
+func inspectFileOpts(path string, maxBytes int64, opts ExtractOptions) fileInfo {
 	fi := fileInfo{}
 	st, err := os.Stat(path)
 	if err != nil {
@@ -68,7 +72,7 @@ func inspectFile(path string, maxBytes int64) fileInfo {
 	}
 	fi.SHA256 = hex.EncodeToString(h.Sum(nil))
 	ext := strings.ToLower(filepath.Ext(path))
-	txt, enc, labels, reason := extractBytes(filepath.Base(path), ext, data, 0)
+	txt, enc, labels, reason := extractBytesOpts(filepath.Base(path), ext, data, 0, opts)
 	fi.Encrypted, fi.Labels, fi.Reason = enc, labels, reason
 	if txt != "" || (reason == "" && !enc) {
 		t := truncateUTF8(txt, maxTextBytes)
@@ -78,18 +82,42 @@ func inspectFile(path string, maxBytes int64) fileInfo {
 }
 
 func extractBytes(name, ext string, data []byte, depth int) (text string, encrypted bool, labels []string, reason string) {
+	return extractBytesOpts(name, ext, data, depth, defaultExtractOptions())
+}
+
+func extractBytesOpts(name, ext string, data []byte, depth int, opts ExtractOptions) (text string, encrypted bool, labels []string, reason string) {
+	tryServer := shouldDelegateServerOCR(int64(len(data)), opts.ServerOnline)
+	if isImageExt(ext) || ext == ".pdf" {
+		if tryServer {
+			if ext == ".pdf" {
+				return "", false, nil, "PDF delegated to server extractor when online"
+			}
+			return "", false, nil, "image delegated to server OCR when online"
+		}
+		if opts.EndpointOcr {
+			t, why := agentOCR(name, ext, data)
+			if t != "" {
+				return t, false, nil, ""
+			}
+			if why != "" {
+				return "", false, nil, why
+			}
+		} else if isImageExt(ext) || ext == ".pdf" {
+			return "", false, nil, "endpoint OCR disabled by policy (PDPA default)"
+		}
+	}
 	switch {
 	case bytes.HasPrefix(data, []byte{0xD0, 0xCF, 0x11, 0xE0}) && ooxmlExt[ext]:
 		return "", true, nil, "" // password-protected Office file (OOXML wrapped in an OLE container)
 	case ooxmlExt[ext]:
 		return ooxmlText(data)
 	case ext == ".zip" && depth < maxZipDepth:
-		return zipText(data, depth)
+		return zipText(data, depth, opts)
 	case ext == ".pdf":
 		if bytes.Contains(data, []byte("/Encrypt")) {
 			return "", true, nil, ""
 		}
-		return "", false, nil, "PDF text extraction not available in the agent (metadata and hash only)"
+		return "", false, nil, "PDF not inspected"
 	case textExt[ext] || looksText(data):
 		return decodeText(data), false, nil, ""
 	}
@@ -172,7 +200,7 @@ func ooxmlText(data []byte) (string, bool, []string, string) {
 	return sb.String(), false, labels, ""
 }
 
-func zipText(data []byte, depth int) (string, bool, []string, string) {
+func zipText(data []byte, depth int, opts ExtractOptions) (string, bool, []string, string) {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return "", false, nil, "corrupt zip"
@@ -195,7 +223,7 @@ func zipText(data []byte, depth int) (string, bool, []string, string) {
 			return sb.String(), false, labels, "archive too large when decompressed (possible zip bomb)"
 		}
 		total += int64(len(b))
-		t, enc, l, _ := extractBytes(f.Name, strings.ToLower(filepath.Ext(f.Name)), b, depth+1)
+		t, enc, l, _ := extractBytesOpts(f.Name, strings.ToLower(filepath.Ext(f.Name)), b, depth+1, opts)
 		if enc {
 			return "", true, nil, ""
 		}
