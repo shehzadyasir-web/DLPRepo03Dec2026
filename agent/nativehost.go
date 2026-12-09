@@ -30,6 +30,7 @@ type nmRequest struct {
 	Text          string `json:"text"`
 	FileName      string `json:"file_name"`
 	FileB64       string `json:"file_b64"`
+	ImageB64      string `json:"image_b64"`
 	Outcome       string `json:"outcome"` // blocked | allowed_override | completed
 	Justification string `json:"justification"`
 	OverrideCode  string `json:"override_code"`
@@ -294,7 +295,26 @@ func (h *nativeHost) inspect(req nmRequest) nmResponse {
 			evRec["channel_detail"] = truncate(req.Detail, 300)
 		}
 	}
-	if req.FileB64 != "" {
+	imgB64 := req.ImageB64
+	if imgB64 == "" && req.FileB64 != "" && strings.HasPrefix(strings.ToLower(req.FileName), "paste") {
+		imgB64 = req.FileB64
+	}
+	if imgB64 != "" {
+		data, err := base64.StdEncoding.DecodeString(imgB64)
+		if err != nil {
+			return nmResponse{ID: req.ID, Error: "bad image encoding"}
+		}
+		if len(data) > 5<<20 {
+			evRec["content_note"] = "image larger than the server extraction limit"
+		} else if clip && !b.ClipboardImageOcrEnabled {
+			evRec["content_note"] = "clipboard image OCR disabled by policy"
+		} else {
+			evRec["image_b64"] = imgB64
+			evRec["size"] = len(data)
+			evRec["sha256"] = sha256hex(data)
+		}
+	}
+	if req.FileB64 != "" && imgB64 != req.FileB64 {
 		data, err := base64.StdEncoding.DecodeString(req.FileB64)
 		if err != nil {
 			return nmResponse{ID: req.ID, Error: "bad file encoding"}
@@ -322,9 +342,14 @@ func (h *nativeHost) inspect(req nmRequest) nmResponse {
 	dec := b.Evaluate(ev)
 	verdict := b.Effective(dec)
 	resp := nmResponse{ID: req.ID, Verdict: verdict, Rules: dec.Rules, OK: true, Policy: b.PolicyVersion,
-		Mode: b.EndpointMode, Inspected: ev.Text != nil}
+		Mode: b.EndpointMode, Inspected: ev.Text != nil || evRec["image_b64"] != nil}
 	if len(dec.Rules) == 0 {
-		return resp // nothing sensitive: no event
+		if evRec["image_b64"] != nil && (!clip || b.ClipboardImageOcrEnabled) {
+			evRec["outcome"] = "completed"
+			evRec["outcome_detail"] = "image sent for server-side OCR"
+			_ = writeInbox(evRec)
+		}
+		return resp // nothing sensitive locally: no coaching dialog
 	}
 	names := make([]string, 0, len(dec.Rules))
 	for _, r := range dec.Rules {

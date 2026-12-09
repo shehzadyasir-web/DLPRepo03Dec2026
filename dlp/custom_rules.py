@@ -8,7 +8,8 @@ from typing import Any
 
 from .detectors import luhn_ok, make_keyword_detector, make_pattern_detector
 from .policy import PolicyError
-from .safe_regex import MATCH_TIMEOUT_S, validate_pattern as _validate_pattern_safe, timed_findall
+from .re2_regex import validate_pattern as _validate_pattern_re2
+from .safe_regex import MATCH_TIMEOUT_S, timed_findall
 
 RULE_TYPES = ("regex", "keywords", "file_type", "data_id", "match_count")
 ACTIONS = ("audit", "alert", "warn", "block", "quarantine")
@@ -18,7 +19,7 @@ PATTERN_TIMEOUT_S = MATCH_TIMEOUT_S
 
 
 def validate_pattern(pattern: str) -> str:
-    return _validate_pattern_safe(pattern)
+    return _validate_pattern_re2(pattern)
 
 
 def make_proximity_keyword_detector(keywords: list[str], proximity: int):

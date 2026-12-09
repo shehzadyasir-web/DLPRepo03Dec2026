@@ -113,11 +113,23 @@
     if (!dt) return;
     const text = dt.getData("text/plain");
     const files = [...(dt.files || [])];
-    if (!text && !files.length) return;
+    const items = dt.items ? [...dt.items] : [];
+    if (!text && !files.length && !items.some((i) => i.type && i.type.startsWith("image/"))) return;
     e.preventDefault(); e.stopImmediatePropagation();
     const target = e.target;
     (async () => {
       if (text && !(await decide("browser_paste", { text }))) return;
+      for (const item of items) {
+        if (!item.type || !item.type.startsWith("image/")) continue;
+        const blob = item.getAsFile();
+        if (!blob) continue;
+        if (blob.size > 5 * 1024 * 1024) {
+          if (!(await decide("browser_paste", { file_name: "paste.png", text: "", image_b64: "" }))) return;
+          continue;
+        }
+        const buf = await blob.arrayBuffer();
+        if (!(await decide("browser_paste", { file_name: "paste.png", image_b64: b64(buf) }))) return;
+      }
       if (files.length && !(await inspectFiles(files, "browser_paste"))) return;
       if (text && !files.length) {
         target.focus && target.focus();

@@ -2,3 +2,6 @@
 pytest>=8
 playwright>=1.40   # optional: browser end-to-end tests (also run `playwright install chromium`)
 reportlab>=4       # tests and scripts/measure_accuracy.py: synthetic PDFs only
+google-re2>=1.1    # linear-time custom admin regex (falls back to regex+guards)
+signxml>=4         # SAML test fixtures (signature validation in CI)
+lxml>=5            # signxml dependency for SAML fixtures

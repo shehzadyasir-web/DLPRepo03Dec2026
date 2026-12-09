@@ -26,6 +26,7 @@ from typing import Any
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
+from .genai_hosts import DEFAULT_GENAI_HOSTS, VERSION as GENAI_HOSTS_VERSION, merged_ai_domains
 from .releases import ReleaseError, ReleaseMixin  # noqa: F401  (ReleaseError re-exported)
 from .store import _j, utcnow
 
@@ -36,8 +37,7 @@ ENROLL_PREFIX = "dlpe_"            # enrollment token (one or more uses, expires
 DEVICE_PREFIX = "dlpd_"            # per-device credential issued at enrollment
 BUNDLE_TTL_DAYS = 7                # an agent keeps enforcing a cached bundle at most this long
 POLICY_STALE_MINUTES = 60          # agent still on an older bundle this long after activation -> stale
-DEFAULT_AI_DOMAINS = ["chatgpt.com", "chat.openai.com", "gemini.google.com", "claude.ai", "copilot.microsoft.com",
-                      "www.perplexity.ai", "chat.deepseek.com", "poe.com", "huggingface.co", "chat.mistral.ai"]
+DEFAULT_AI_DOMAINS = DEFAULT_GENAI_HOSTS
 CODE_MINUTES = 60
 HEARTBEAT_SECONDS = 60
 STALE_AFTER_SECONDS = 5 * HEARTBEAT_SECONDS        # 5 missed heartbeats -> coverage gap
@@ -295,8 +295,11 @@ class FleetMixin:
                    "approved_destinations": pol.org.approved_destinations,
                    "sanctioned_cloud": pol.org.sanctioned_cloud,
                    "cde_device_patterns": [c[len("device:"):] for c in (pol.org.cde_locations or []) if c.startswith("device:")],
-                   "ai_domains": browser.get("ai_domains", DEFAULT_AI_DOMAINS),
+                   "ai_domains": merged_ai_domains(browser.get("ai_domains")),
+                   "genai_hosts_version": GENAI_HOSTS_VERSION,
                    "sanctioned_ai_domains": browser.get("sanctioned_ai_domains", []),
+                   "clipboard_image_ocr_enabled": bool(
+                       ((pol.raw.get("endpoint") or {}).get("clipboard") or {}).get("image_ocr_enabled", False)),
                    "browser_inspect_all_uploads": bool(browser.get("inspect_all_uploads", True)),
                    "screenshot_on_violation": bool(ep.screenshot_on_violation),
                    "shadow_copy_on_violation": bool(ep.shadow_copy_on_violation),

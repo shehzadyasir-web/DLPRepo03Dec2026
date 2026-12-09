@@ -184,6 +184,9 @@ class DlpService:
     def ingest(self, channel: Channel, raw: Any, actor: Principal) -> dict:
         require(actor, "ingest")
         conn = self.connectors[channel]
+        if channel == Channel.ENDPOINT and isinstance(conn, EndpointConnector):
+            pol, _ = self.policy_service.current()
+            conn._policy_raw = pol.raw if pol else {}
         self._sync_state(channel)
         try:
             events = conn.ingest(raw)

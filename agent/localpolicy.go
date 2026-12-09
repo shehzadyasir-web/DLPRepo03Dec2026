@@ -79,7 +79,8 @@ type Bundle struct {
 	CDEDevicePatterns     []string                    `json:"cde_device_patterns"`
 	AIDomains             []string                    `json:"ai_domains"`
 	SanctionedAIDomains   []string                    `json:"sanctioned_ai_domains"`
-	InspectAllUploads     bool                        `json:"browser_inspect_all_uploads"`
+	InspectAllUploads          bool   `json:"browser_inspect_all_uploads"`
+	ClipboardImageOcrEnabled   bool   `json:"clipboard_image_ocr_enabled"`
 	ScreenshotOnViolation bool                        `json:"screenshot_on_violation"`
 	ShadowCopyOnViolation bool                        `json:"shadow_copy_on_violation"`
 	ScreenshotMaxBytes    int64                       `json:"screenshot_max_bytes"`

@@ -22,6 +22,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from .accounts import AccountService, AuthError, SessionPolicy
 from .auth import Authenticator, OidcVerifier
+from .saml_auth import SamlVerifier
 from .config import Settings
 from .db import Database
 from .device_tls import check_request
@@ -123,6 +124,7 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     svc.bootstrap_policy(ROOT / "policies" / "default.yaml")
     directory = Directory.from_file(cfg.users_file) if cfg.users_file and Path(cfg.users_file).exists() else None
     oidc = OidcVerifier(cfg.oidc, fetch=oidc_fetch) if cfg.oidc else None
+    saml = SamlVerifier(cfg.saml) if cfg.saml else None
     accounts = AccountService(store, SessionPolicy(cfg.session_idle_minutes, cfg.session_max_hours)) \
         if cfg.local_accounts else None
     authn = Authenticator(directory, oidc, accounts, cfg.allow_static_human_tokens)
@@ -305,13 +307,43 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
     @app.get("/api/auth/config")
     def auth_config():
         out = {"static_tokens": directory is not None and cfg.allow_static_human_tokens, "oidc": None,
-               "local_accounts": accounts is not None, "require_mfa": cfg.require_mfa}
+               "saml": None, "local_accounts": accounts is not None, "require_mfa": cfg.require_mfa}
         if oidc:
             try:
                 out["oidc"] = oidc.browser_config()
             except Exception:  # noqa: BLE001
                 return jsonify(error="identity provider unavailable", static_tokens=out["static_tokens"]), 503
+        if saml:
+            out["saml"] = {"login_url": "/api/auth/saml/login", "entity_id": cfg.saml.entity_id}
         return jsonify(out)
+
+    @app.get("/api/auth/saml/login")
+    def saml_login():
+        if not saml or not cfg.saml.idp_sso_url:
+            return jsonify(error="SAML not configured"), 404
+        from urllib.parse import urlencode
+
+        q = urlencode({"RelayState": request.args.get("relay_state", "/")})
+        url = cfg.saml.idp_sso_url + ("&" if "?" in cfg.saml.idp_sso_url else "?") + q
+        return Response(status=302, headers={"Location": url})
+
+    @app.post("/api/auth/saml/acs")
+    def saml_acs():
+        if not saml or not accounts:
+            return jsonify(error="SAML not configured"), 404
+        resp_b64 = request.form.get("SAMLResponse") or (body().get("SAMLResponse") if request.is_json else None)
+        if not resp_b64:
+            return jsonify(error="missing SAMLResponse"), 400
+        try:
+            principal = saml.parse_response(str(resp_b64))
+        except Exception as ex:  # noqa: BLE001
+            log.info("saml rejected: %s", ex)
+            return jsonify(error="invalid SAML assertion"), 401
+        try:
+            token = accounts.login_sso(principal, request.remote_addr)
+        except AuthError as ex:
+            return jsonify(error=str(ex)), ex.status
+        return jsonify(status="ok", token=token)
 
     def deny(code: int, msg: str, perm: str | None = None):
         who = g.get("principal").username if g.get("principal") else "anonymous"
@@ -1201,6 +1233,23 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
                     end=p.end.isoformat(), channels=p.channels)
         return Response(stream_with_context(reports.incidents_csv(p)), mimetype="text/csv",
                         headers={"Content-Disposition": f'attachment; filename="{_fname(p, "incidents")}"'})
+
+    @app.get("/api/reports/summary.pdf")
+    @auth("report.export")
+    def report_summary_pdf():
+        p = report_params()
+        body = reports.summary_pdf(reports.summary(p))
+        store.audit(g.principal.username, "report.export", "summary.pdf", start=p.start.isoformat(),
+                    end=p.end.isoformat(), channels=p.channels)
+        return Response(body, mimetype="application/pdf",
+                        headers={"Content-Disposition": f'attachment; filename="{_fname(p, "summary").replace(".csv", ".pdf")}"'})
+
+    @app.get("/api/compliance/pci.pdf")
+    @auth("compliance.read")
+    def compliance_pci_pdf():
+        body = reports.compliance_pdf("PCI DSS evidence", app.config["PCI"].report())
+        return Response(body, mimetype="application/pdf",
+                        headers={"Content-Disposition": 'attachment; filename="pci-evidence.pdf"'})
 
     # ------------------------------------------------------------------ audit
     # ------------------------------------------------------------------ endpoint agents (docs/AGENT.md)

@@ -286,6 +286,29 @@ class AccountService:
         if tok and tok.startswith("dlps_"):
             self._drop(tok)
 
+    def login_sso(self, p: Principal, ip: str | None) -> str:
+        """Issue a full console session after SAML (or similar) SSO proof at the IdP."""
+        username = (p.username or "").strip().lower()
+        if not username:
+            raise AuthError("invalid SSO principal")
+        u = self._user(username)
+        now = _now()
+        if not u:
+            self.db.execute(
+                "INSERT INTO console_users(username, password_hash, roles, channels, must_change_password, "
+                "mfa_enrolled_at, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
+                (username, mfa.hash_password(mfa.temp_password()), json.dumps(sorted(set(p.roles))),
+                 json.dumps(p.channels or []), False, _iso(now), _iso(now), _iso(now)),
+            )
+            u = self._user(username)
+        else:
+            self._check_usable(u)
+            self._set(username, roles=json.dumps(sorted(set(p.roles))), failed_attempts=0, locked_until=None,
+                      last_login_at=_iso(now))
+        self.store.audit(username, "auth.login", username, method="saml", ip=ip)
+        mfa_at = now if p.mfa_at else now
+        return self._new_session(username, "full", self.policy.max_hours * 60, ip, mfa_at=mfa_at)
+
     # ------------------------------------------------------------------ login flow
     def login(self, username: str, password: str, new_password: str | None, ip: str | None) -> dict:
         u = self._user(username)

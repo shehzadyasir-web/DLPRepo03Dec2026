@@ -219,6 +219,11 @@ def _pdf(data: bytes) -> Extracted:
     return Extracted("\n".join(texts), method="ocr") if texts else Extracted(None, "scanned PDF: OCR found no text")
 
 
+def _tesseract_once(data: bytes, psm: int) -> str:
+    rc, out, _ = _run(["tesseract", "stdin", "stdout", "-l", "eng", "--psm", str(psm)], data)
+    return out.decode("utf-8", "replace") if rc == 0 else ""
+
+
 def _image(data: bytes) -> Extracted:
     if len(data) > MAX_IMAGE:
         return Extracted(None, "image larger than the OCR limit")
@@ -234,6 +239,11 @@ def _image(data: bytes) -> Extracted:
         pass
     except Exception:  # noqa: BLE001
         return Extracted(None, "corrupt or unsupported image")
+    from .ocr_preprocess import run_tesseract_variants
+
+    text, method = run_tesseract_variants(data, _tesseract_once)
+    if text and text.strip():
+        return Extracted(text, method=method or "ocr")
     rc, out, _ = _run(["tesseract", "stdin", "stdout", "-l", "eng", "--psm", "6"], data)
     text = out.decode("utf-8", "replace") if rc == 0 else ""
     return Extracted(text, method="ocr") if text.strip() else Extracted(None, "OCR found no text")

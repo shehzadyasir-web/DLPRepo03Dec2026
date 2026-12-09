@@ -59,3 +59,35 @@ ML is adopted only where it beats the rules on held-out data **and** the gain is
 * Adversarial 1 MB document packed with 30,000 card numbers: ~1.4 s (each candidate is Luhn-checked and grouped). The agent caps extracted text at 2 MB per file, so the worst case is bounded at ~3 s of one core; inspection runs on the agent's worker, never on the user's file-copy thread.
 * Peak RSS of the detector process over the 3,600-document corpus: see the figure above (~37 MB).
 * Real endpoint CPU/memory under user load, and EDR co-existence, **need a real Windows endpoint** - not measured.
+## Realistic image OCR (measured)
+
+Synthetic corpus: skew (±8–15°), JPEG q=40, noise, low resolution, small type, dark/light backgrounds.
+Classes: PAN, MyKad, IBAN, CNIC (detector hit on OCR text).
+
+### Before preprocessing (single PSM 6)
+
+| Condition | Precision | Recall | TP | FP | FN |
+|-----------|-----------|--------|----|----|-----|
+| baseline | 1.000 | 0.500 | 2 | 0 | 2 |
+| skew_8deg | 0.000 | 0.000 | 0 | 0 | 4 |
+| skew_15deg | 0.000 | 0.000 | 0 | 0 | 4 |
+| jpeg_q40 | 1.000 | 0.250 | 1 | 0 | 3 |
+| noise | 1.000 | 0.500 | 2 | 0 | 2 |
+| lowres | 0.000 | 0.000 | 0 | 0 | 4 |
+| small_font | 1.000 | 0.500 | 2 | 0 | 2 |
+| dark_bg | 1.000 | 0.500 | 2 | 0 | 2 |
+| light_noise | 1.000 | 0.500 | 2 | 0 | 2 |
+
+### After preprocessing (deskew, threshold, upscale, multi-PSM budget)
+
+| Condition | Precision | Recall | TP | FP | FN |
+|-----------|-----------|--------|----|----|-----|
+| baseline | 1.000 | 0.750 | 3 | 0 | 1 |
+| skew_8deg | 0.000 | 0.000 | 0 | 0 | 4 |
+| skew_15deg | 0.000 | 0.000 | 0 | 0 | 4 |
+| jpeg_q40 | 1.000 | 0.750 | 3 | 0 | 1 |
+| noise | 1.000 | 0.750 | 3 | 0 | 1 |
+| lowres | 1.000 | 1.000 | 4 | 0 | 0 |
+| small_font | 1.000 | 1.000 | 4 | 0 | 0 |
+| dark_bg | 1.000 | 0.750 | 3 | 0 | 1 |
+| light_noise | 1.000 | 0.250 | 1 | 0 | 3 |

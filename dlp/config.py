@@ -86,6 +86,7 @@ class Settings:
     hsts: bool = False
     log_format: str = "text"
     oidc: OidcConfig | None = None
+    saml: "SamlConfig | None" = None
     require_mfa: bool = True
     local_accounts: bool = True
     allow_static_human_tokens: bool = True
@@ -178,6 +179,28 @@ class Settings:
                                   if x.strip()),
                 mfa_acr=frozenset(x.strip() for x in e.get("DLP_OIDC_MFA_ACR", "").split(",") if x.strip()),
                 acr_values=e.get("DLP_OIDC_ACR_VALUES") or None)
+        if e.get("DLP_SAML_IDP_ENTITY_ID"):
+            try:
+                saml_map = json.loads(e.get("DLP_SAML_ROLE_MAP", "{}"))
+            except json.JSONDecodeError as ex:
+                raise ConfigError(f"DLP_SAML_ROLE_MAP is not valid JSON: {ex}") from ex
+            if not isinstance(saml_map, dict) or not all(isinstance(v, list) for v in saml_map.values()):
+                raise ConfigError('DLP_SAML_ROLE_MAP must look like {"idp-role": ["analyst"]}')
+            cert = e.get("DLP_SAML_IDP_CERT", "")
+            if not cert and e.get("DLP_SAML_IDP_CERT_FILE"):
+                cert = Path(e["DLP_SAML_IDP_CERT_FILE"]).read_text()
+            if not cert.strip():
+                raise ConfigError("DLP_SAML_IDP_CERT or DLP_SAML_IDP_CERT_FILE required with SAML")
+            from .saml_auth import SamlConfig
+
+            s.saml = SamlConfig(
+                entity_id=e.get("DLP_SAML_ENTITY_ID", "dlp-console"),
+                acs_url=e.get("DLP_SAML_ACS_URL", "http://127.0.0.1:8080/api/auth/saml/acs"),
+                idp_entity_id=e["DLP_SAML_IDP_ENTITY_ID"],
+                idp_sso_url=e.get("DLP_SAML_IDP_SSO_URL", ""),
+                idp_cert_pem=cert,
+                role_map=saml_map,
+            )
         if s.production and e.get("DLP_ALLOW_STATIC_HUMAN_TOKENS") == "1":
             raise ConfigError("DLP_ALLOW_STATIC_HUMAN_TOKENS=1 is not allowed in production (it bypasses MFA)")
         s.validate()
@@ -208,14 +231,20 @@ class Settings:
             problems.append("DLP_EVIDENCE_KEYS is required in production (inject from your cloud secret manager)")
         if self.dev_mode:
             problems.append("DLP_DEV_MODE=1 is not allowed in production")
-        if not self.oidc and not self.local_accounts:
-            problems.append("configure DLP_OIDC_ISSUER (SSO) and/or DLP_LOCAL_ACCOUNTS=1 for console sign-in")
+        if not self.oidc and not self.saml and not self.local_accounts:
+            problems.append("configure SSO (OIDC or SAML) and/or DLP_LOCAL_ACCOUNTS=1 for console sign-in")
         if not self.require_mfa:
             problems.append("DLP_REQUIRE_MFA=0 is not allowed in production")
         if self.allow_static_human_tokens:
             problems.append("DLP_ALLOW_STATIC_HUMAN_TOKENS=1 is not allowed in production (it bypasses MFA)")
         if self.oidc and self.require_mfa and not (self.oidc.mfa_amr or self.oidc.mfa_acr):
             problems.append("SSO with MFA required needs DLP_OIDC_MFA_AMR or DLP_OIDC_MFA_ACR")
+        if self.saml:
+            bad = sorted({r for v in self.saml.role_map.values() for r in v} - set(ROLES))
+            if bad:
+                problems.append(f"DLP_SAML_ROLE_MAP maps to unknown DLP roles: {bad}")
+            if self.production and self.saml.idp_sso_url and not self.saml.idp_sso_url.startswith("https://"):
+                problems.append("DLP_SAML_IDP_SSO_URL must be https:// in production")
         if self.session_idle_minutes > 15:
             problems.append("DLP_SESSION_IDLE_MINUTES must be <= 15 in production (PCI DSS 8.2.8)")
         if problems:

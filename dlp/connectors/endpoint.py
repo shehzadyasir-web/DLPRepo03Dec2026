@@ -61,17 +61,27 @@ CONTENT_EVENTS = {"browser_upload", "browser_paste", "browser_form", "ai_prompt"
                   "inspection_missed"}
 
 
+def _clipboard_image_ocr_enabled(policy_raw: dict | None) -> bool:
+    if not policy_raw:
+        return False
+    return bool(((policy_raw.get("endpoint") or {}).get("clipboard") or {}).get("image_ocr_enabled", False))
+
+
 def _server_extract(r: dict):
     """PDF / image bytes sent by the agent (<= 5 MB): text layer or OCR in a sandboxed child process."""
     import base64
     from .. import extract as X
+    b64 = r.get("file_b64") or r.get("image_b64")
+    if not b64:
+        return X.Extracted(None, "no file payload")
     try:
-        data = base64.b64decode(r["file_b64"], validate=True)
+        data = base64.b64decode(b64, validate=True)
     except Exception:  # noqa: BLE001
         return X.Extracted(None, "invalid file encoding")
     if len(data) > 5 << 20:
         return X.Extracted(None, "file larger than the server extraction limit")
-    return X.extract(r.get("dst_path") or r.get("file") or "file", data)
+    name = r.get("dst_path") or r.get("file") or ("clipboard.png" if r.get("image_b64") else "file")
+    return X.extract(name, data)
 
 
 def _agent_ctx(r: dict) -> dict:
@@ -104,6 +114,7 @@ class EndpointConnector(Connector):
     def __init__(self) -> None:
         super().__init__()
         self._mounted: dict[tuple[str, str], dict] = {}   # (host, device_id) -> device
+        self._policy_raw: dict | None = None
 
     # outcomes the agent reports after acting on the PC itself (not a server-side "would apply")
     AGENT_OUTCOMES = {"completed", "removed_after_write", "blocked", "allowed_override"}
@@ -189,6 +200,32 @@ class EndpointConnector(Connector):
             dest = str(r.get("destination") or r.get("domain") or r.get("share") or r.get("printer") or "unknown")[:300]
             name = r.get("file") or r.get("dst_path") or r["type"]
             text = r.get("content")
+            if r.get("image_b64") and r["type"] in (
+                "clipboard_copy", "rdp_clipboard", "browser_paste", "browser_upload",
+            ):
+                ocr_on = _clipboard_image_ocr_enabled(self._policy_raw)
+                if not ocr_on:
+                    note = "clipboard image OCR disabled by policy (PDPA default)"
+                    part = ContentPart(name, None, r.get("size", 0), r.get("sha256"), (r.get("labels") or []),
+                                       False, note)
+                    return DlpEvent(Channel.ENDPOINT, "endpoint-agent", r["type"], r["ts"], r.get("user"),
+                                    r.get("groups", []), r["host"], dest, [dest], None, [part],
+                                    Visibility.UNINSPECTABLE, int(r.get("size", 0)), r.get("id"),
+                                    {"os": os_name, "app": r.get("app"), "url": r.get("url"),
+                                     "device_group": r.get("device_group"), **_agent_ctx(r)})
+                got = _server_extract({**r, "dst_path": r.get("file") or r.get("dst_path") or "clipboard.png"})
+                if got.text:
+                    text = got.text
+                elif got.reason:
+                    part = ContentPart(name, None, r.get("size", 0), r.get("sha256"), (r.get("labels") or []),
+                                       False, got.reason)
+                    vis = (Visibility.UNINSPECTABLE if "limit" in (got.reason or "").lower()
+                           else Visibility.METADATA_ONLY)
+                    return DlpEvent(Channel.ENDPOINT, "endpoint-agent", r["type"], r["ts"], r.get("user"),
+                                    r.get("groups", []), r["host"], dest, [dest], None, [part], vis,
+                                    int(r.get("size", 0)), r.get("id"),
+                                    {"os": os_name, "app": r.get("app"), "url": r.get("url"),
+                                     "device_group": r.get("device_group"), "ocr_method": got.reason, **_agent_ctx(r)})
             if r.get("encrypted"):
                 part = ContentPart(name, None, r.get("size", 0), r.get("sha256"), (r.get("labels") or []), False,
                                    "file is encrypted")

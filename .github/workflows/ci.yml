@@ -67,6 +67,44 @@ jobs:
       - name: Tests (SQLite + PostgreSQL)
         run: python -m pytest -q
 
+  production-readiness:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: dlp
+          POSTGRES_PASSWORD: dlp-ci-pass
+          POSTGRES_DB: dlp_test
+        ports: ["55432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U dlp" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DLP_DATABASE_URL: postgresql://dlp:dlp-ci-pass@127.0.0.1:55432/dlp_test
+      DLP_ENV: production
+      DLP_DEV_MODE: "0"
+      DLP_PYTEST_STATIC_TOKENS: "1"
+      DLP_OCR: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: services/dlpd/go.mod
+      - name: OCR / PDF tools
+        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-eng poppler-utils
+      - name: Install
+        run: pip install -r requirements-lock.txt -r requirements-prod.txt -r requirements.txt
+      - name: Production readiness (gunicorn + mixed load)
+        env:
+          DLP_CI_PG_RESTART_CMD: >-
+            docker ps -q --filter ancestor=postgres:16 --filter publish=55432 | head -1 | xargs -r docker restart
+        run: bash scripts/production_readiness_ci.sh
+      - name: Round 5 regression tests
+        run: python -m pytest tests/test_round5_gaps.py -q
+
   dlpd:
     runs-on: ubuntu-24.04
     steps:

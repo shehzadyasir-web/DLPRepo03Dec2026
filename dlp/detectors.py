@@ -375,13 +375,16 @@ def make_pattern_detector(pattern: str) -> Callable[[str], list[str]]:
     import logging
 
     from .policy import PolicyError
-    from .safe_regex import compile_pattern, timed_findall
+    from .re2_regex import compile_pattern
+    from .safe_regex import timed_findall
 
     log = logging.getLogger("dlp.detectors")
     pat = compile_pattern(pattern)
 
     def _detect(text: str) -> list[str]:
         try:
+            if hasattr(pat, "findall") and pat.__class__.__module__.startswith("re2"):
+                return list(pat.findall(text))[:100]
             return timed_findall(pat, text)
         except (PolicyError, Exception) as e:  # noqa: BLE001 — never 500 the ingest path
             if "timed out" in str(e).lower() or isinstance(e, PolicyError):

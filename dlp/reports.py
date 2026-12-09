@@ -317,3 +317,50 @@ class Reports:
         for e in s["exceptions"]:
             row("exceptions", e["exception"], e["rule"], e["transfers_allowed"])
         return buf.getvalue()
+
+    def summary_pdf(self, s: dict) -> bytes:
+        from reportlab.lib.pagesizes import letter
+        from reportlab.pdfgen import canvas
+
+        buf = io.BytesIO()
+        c = canvas.Canvas(buf, pagesize=letter)
+        y = 750
+        c.setFont("Helvetica-Bold", 14)
+        c.drawString(72, y, "DLP incident summary report")
+        y -= 24
+        c.setFont("Helvetica", 10)
+        c.drawString(72, y, f"Range: {s['range']['from']} to {s['range']['to']}")
+        y -= 16
+        for k, v in s["totals"].items():
+            if isinstance(v, dict):
+                continue
+            c.drawString(72, y, f"{k}: {v}")
+            y -= 14
+            if y < 72:
+                c.showPage()
+                y = 750
+        c.save()
+        return buf.getvalue()
+
+    def compliance_pdf(self, title: str, rep: dict) -> bytes:
+        from reportlab.lib.pagesizes import letter
+        from reportlab.pdfgen import canvas
+
+        buf = io.BytesIO()
+        c = canvas.Canvas(buf, pagesize=letter)
+        y = 750
+        c.setFont("Helvetica-Bold", 14)
+        c.drawString(72, y, title)
+        y -= 20
+        c.setFont("Helvetica", 10)
+        c.drawString(72, y, f"Pass rate: {rep.get('pass_rate_pct', 'n/a')}%")
+        y -= 18
+        for ctrl in rep.get("controls", [])[:40]:
+            line = f"{ctrl.get('requirement', '')}: {ctrl.get('status', '')}"[:110]
+            c.drawString(72, y, line)
+            y -= 12
+            if y < 72:
+                c.showPage()
+                y = 750
+        c.save()
+        return buf.getvalue()

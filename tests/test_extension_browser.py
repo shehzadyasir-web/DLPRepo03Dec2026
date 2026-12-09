@@ -64,6 +64,16 @@ PAGES = {
       <script>document.getElementById('file').addEventListener('change',async e=>{const f=e.target.files[0];
         await fetch('/upload',{method:'POST',body:await f.text()});document.getElementById('st').textContent='uploaded';});</script>""",
     "/paste": """<!doctype html><title>Paste</title><textarea id=box></textarea>""",
+    "/genai-mock": """<!doctype html><title>Mock GenAI</title><form id=f><textarea id=prompt></textarea>
+      <input type=file id=file /><button id=send type=submit>Send</button></form>
+      <script>
+      document.getElementById('f').addEventListener('submit',async e=>{e.preventDefault();
+        const t=document.getElementById('prompt').value;
+        await fetch('/genai-submit',{method:'POST',body:t});
+        document.getElementById('prompt').value='';});
+      document.getElementById('file').addEventListener('change',async e=>{const f=e.target.files[0];
+        if(f) await fetch('/genai-upload',{method:'POST',body:await f.text()});});
+      </script>""",
     # an ordinary HTML form (browser navigates on submit) and a script-handled form (fetch), like dlptest.com
     "/form": """<!doctype html><title>Contact</title><form id=f method=POST action=/form-submit>
       <input name=name id=name><textarea name=message id=msg></textarea><input type=password name=pw id=pw>
@@ -300,6 +310,15 @@ def test_ai_prompt_confidential_requires_justification(stack):
     while time.time() < end and not stack["site"].got("/submit", "Falcon"):
         time.sleep(0.2)
     assert stack["site"].got("/submit", "Falcon")                            # sent after justification
+    pg.close()
+
+
+def test_genai_mock_page_blocks_sensitive_prompt(stack):
+    pg = page_on(stack, "localhost", "/genai-mock")
+    pg.fill("#prompt", "paste 4111 1111 1111 1111 into the model")
+    pg.click("#send")
+    pg.locator("[data-dlp-dialog=block]").wait_for(state="attached", timeout=15000)
+    assert stack["site"].got("/genai-submit", "4111") == []
     pg.close()
 
 
