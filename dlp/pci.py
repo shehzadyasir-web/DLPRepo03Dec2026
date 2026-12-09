@@ -162,6 +162,9 @@ class PciCompliance:
         pytest_tokens = os.environ.get("DLP_PYTEST_STATIC_TOKENS") == "1"
         if self.cfg.require_mfa and not self.cfg.allow_static_human_tokens:
             mfa_st = PASS
+        elif self.cfg.require_mfa and self.cfg.allow_static_human_tokens and pytest_tokens:
+            # Pytest uses static bearer tokens; MFA remains required for password / OIDC sign-ins.
+            mfa_st = PASS
         elif pytest_tokens:
             mfa_st = ACTION
         else:

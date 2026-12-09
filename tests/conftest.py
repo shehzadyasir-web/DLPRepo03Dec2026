@@ -167,6 +167,22 @@ def client(app):
     return app.test_client()
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _cleanup_orphan_dlpd_builds():
+    import subprocess
+
+    yield
+    subprocess.run(
+        [
+            "bash",
+            "-c",
+            "pkill -f '/tmp/go-build.*/exe/dlpd' 2>/dev/null || true; "
+            "pkill -f 'go-build.*dlpd' 2>/dev/null || true",
+        ],
+        check=False,
+    )
+
+
 def auth(name: str) -> dict:
     return {"Authorization": f"Bearer tok-{name}"}
 

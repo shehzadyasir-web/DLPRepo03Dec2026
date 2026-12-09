@@ -223,7 +223,7 @@ class IcapHandler(socketserver.StreamRequestHandler):
         return True
 
     def _allow(self, h: dict, parts: dict[str, bytes], body: bytes, body_key: str | None, method: str):
-        if "204" in h.get("allow", "") or "preview" in h:
+        if "204" in h.get("allow", ""):
             self.send("ICAP/1.0 204 No Content", {"Encapsulated": "null-body=0"})
             return
         if method == "RESPMOD" or body_key == "res-body":

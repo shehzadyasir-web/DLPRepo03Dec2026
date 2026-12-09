@@ -135,10 +135,10 @@ def test_demo_heartbeat_30m_all_frameworks_stable(app, client, monkeypatch):
             hb.tick()
         app.config["AGENTS"].check_stale()
 
-    t0 = frameworks()
     lines = []
     tick(base)
     assert summarize(app.config["AGENTS"].list())["stale"] == 1
+    t0 = frameworks()
     s0 = summarize(app.config["AGENTS"].list())
     lines.append(
         f"t+0m stale={s0['stale']} pci={t0['pci'].get('pass_rate_pct')} "

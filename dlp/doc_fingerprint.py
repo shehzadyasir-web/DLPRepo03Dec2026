@@ -45,11 +45,14 @@ def line_hashes(data: bytes) -> list[str]:
 
 def index_from_bytes(data: bytes) -> dict:
     hs = list(dict.fromkeys(chunk_hashes(data) + shingle_hashes(data) + line_hashes(data)))
+    lines = [ln for ln in data.splitlines() if ln.strip()]
     return {
-        "version": 2,
+        "version": 3,
         "chunk_size": CHUNK_SIZE,
         "sha256": hashlib.sha256(data).hexdigest(),
         "chunks": hs,
+        "chunk_count": len(hs),
+        "line_count": len(lines),
         "shingle_size": SHINGLE_SIZE,
     }
 
@@ -90,8 +93,17 @@ def match_document(text: str, index: dict, min_ratio: float = 0.15) -> bool:
     chunks = set(index.get("chunks") or [])
     if not chunks:
         return False
-    hits = partial_match(text, chunks) + _shingle_hits(text, chunks) + _line_hits(text, chunks)
-    need = MIN_SHINGLE_HITS
-    if len(text.encode("utf-8", errors="ignore")) >= CHUNK_SIZE:
-        need = max(need, DEFAULT_MIN_CHUNKS, int(len(chunks) * min_ratio))
-    return hits >= need
+    doc_chunks = int(index.get("chunk_count") or len(chunks))
+    doc_lines = int(index.get("line_count") or 0)
+    line_h = _line_hits(text, chunks)
+    if doc_lines >= 3:
+        line_need = max(2, min(doc_lines, int(doc_lines * min_ratio) + 1))
+        if line_h >= line_need:
+            return True
+    elif doc_lines > 0 and line_h >= doc_lines:
+        return True
+    byte_hits = partial_match(text, chunks) + _shingle_hits(text, chunks)
+    need = max(MIN_SHINGLE_HITS, int(doc_chunks * min_ratio))
+    if doc_lines >= 3:
+        need = min(need, max(MIN_SHINGLE_HITS, doc_lines - 1))
+    return byte_hits >= need

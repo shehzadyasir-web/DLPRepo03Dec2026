@@ -54,6 +54,13 @@ jobs:
       - name: Build React console
         working-directory: console
         run: npm ci && npm run build
+      - name: Verify committed console dist is fresh
+        run: |
+          git diff --exit-code dlp/web/dist || {
+            echo "dlp/web/dist is stale — run: (cd console && npm ci && npm run build) && commit dlp/web/dist"
+            git diff --stat dlp/web/dist
+            exit 1
+          }
       - name: Playwright Chromium
         # Branded google-chrome on the runner refuses --load-extension; extension tests need Chromium.
         run: python -m playwright install chromium

@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 import re as std_re
-import threading
-from concurrent.futures import ProcessPoolExecutor, TimeoutError as FuturesTimeout
 from typing import Pattern
 
 from .policy import PolicyError
@@ -18,13 +16,10 @@ except ImportError:  # pragma: no cover
 
 COMPILE_TIMEOUT_S = 0.25
 MATCH_TIMEOUT_S = 0.25
-PROBE_LEN = 26
+_PROBE_LEN = 26
 _PATTERN_MAX = 500
 
-# Nested quantifiers: ( ... + or * ... ) followed by + * or {large}
 _NESTED_Q = std_re.compile(r"(\([^)]*[+*][^)]*\)[+*{]|\([^)]+\)\{[0-9,]{4,})")
-_QUANT_OPT_ALT = std_re.compile(r"\([^)]*\|[^)]*\?\)[+*?{]")
-_W_D_REDOS = std_re.compile(r"\(\\w\|\\d\)\*")
 
 
 def _unescape_alt(part: str) -> str:
@@ -32,7 +27,6 @@ def _unescape_alt(part: str) -> str:
 
 
 def _branch_overlap(a: str, b: str) -> bool:
-    """True for (a|aa)*-style ambiguous branches, not benign (a|b|ab)*."""
     if a == b:
         return True
     short, long = (a, b) if len(a) <= len(b) else (b, a)
@@ -44,56 +38,62 @@ def _branch_overlap(a: str, b: str) -> bool:
     return len(short) == 1 and suffix and all(c == short[0] for c in suffix)
 
 
-def _duplicate_alternation(pattern: str) -> bool:
-    """Reject groups where two branches are identical or prefix-overlapping — ReDoS."""
+def _char_class_atom_overlap(a: str, b: str) -> bool:
+    """Overlap between char-class atoms like \\w, \\d, [a-z], and literals."""
+    a, b = a.strip(), b.strip()
+    if a == b:
+        return True
+    wlits = {r"\w", r"\d", r"\s"}
+    if a in wlits and b in wlits:
+        return True
+    if a in (r"\w", r"\d") and b in (r"\w", r"\d"):
+        return True
+    if a == r"\w" and len(b) == 1 and b.isalnum():
+        return True
+    if b == r"\w" and len(a) == 1 and a.isalnum():
+        return True
+    if a == r"\w" and b.startswith("[") and ("0-9" in b or r"\d" in b):
+        return True
+    if b == r"\w" and a.startswith("[") and ("0-9" in a or r"\d" in a):
+        return True
+    if len(a) == 1 and len(b) > 2 and b.startswith("[") and b.endswith("]"):
+        inner = b[1:-1].replace("-", "")
+        return a.lower() in inner.lower()
+    if len(b) == 1 and len(a) > 2 and a.startswith("[") and a.endswith("]"):
+        inner = a[1:-1].replace("-", "")
+        return b.lower() in inner.lower()
+    return _branch_overlap(a, b)
+
+
+def _split_top_level_alt(inner: str) -> list[str]:
+    parts: list[str] = []
+    buf: list[str] = []
+    depth = 0
     i = 0
-    n = len(pattern)
-    while i < n:
-        if pattern[i] == "\\":
+    while i < len(inner):
+        c = inner[i]
+        if c == "\\" and i + 1 < len(inner):
+            buf.append(inner[i : i + 2])
             i += 2
             continue
-        if pattern[i] != "(":
+        if c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+        elif c == "|" and depth == 0:
+            parts.append("".join(buf))
+            buf = []
             i += 1
             continue
-        depth, start = 1, i + 1
-        j = i + 1
-        while j < n and depth:
-            if pattern[j] == "\\":
-                j += 2
-                continue
-            if pattern[j] == "(":
-                depth += 1
-            elif pattern[j] == ")":
-                depth -= 1
-            j += 1
-        if depth != 0:
-            break
-        inner = pattern[start : j - 1]
-        if "|" in inner:
-            parts = [_unescape_alt(p) for p in inner.split("|")]
-            if len(parts) != len(set(parts)):
-                return True
-            for i, a in enumerate(parts):
-                for b in parts[i + 1 :]:
-                    if _branch_overlap(a, b):
-                        return True
-        i = j
-    return False
+        buf.append(c)
+        i += 1
+    parts.append("".join(buf))
+    return parts
 
 
-def _nested_quantifier_unsafe(pattern: str) -> bool:
-    return bool(_NESTED_Q.search(pattern))
-
-
-def _optional_alt_redos(pattern: str) -> bool:
-    """Reject (a|a?)+ and (\\w|\\d)* style catastrophic patterns."""
-    if _QUANT_OPT_ALT.search(pattern) or _W_D_REDOS.search(pattern):
-        return True
-    return _duplicate_alternation_optional(pattern)
-
-
-def _duplicate_alternation_optional(pattern: str) -> bool:
-    """Detect optional-branch overlap inside quantified groups, e.g. (a|a?)+."""
+def _group_ranges(pattern: str) -> list[tuple[int, int, str, int]]:
+    """Return (start, end_exclusive, inner, quant_index) for (...) and (?:...) groups."""
+    out: list[tuple[int, int, str, int]] = []
     i, n = 0, len(pattern)
     while i < n:
         if pattern[i] == "\\":
@@ -102,74 +102,81 @@ def _duplicate_alternation_optional(pattern: str) -> bool:
         if pattern[i] != "(":
             i += 1
             continue
-        depth, start = 1, i + 1
-        j = i + 1
-        while j < n and depth:
-            if pattern[j] == "\\":
-                j += 2
+        start = i
+        i += 1
+        if i < n and pattern[i : i + 2] == "?:":
+            i += 2
+        depth, inner_start = 1, i
+        while i < n and depth:
+            if pattern[i] == "\\":
+                i += 2
                 continue
-            if pattern[j] == "(":
+            if pattern[i] == "(":
                 depth += 1
-            elif pattern[j] == ")":
+            elif pattern[i] == ")":
                 depth -= 1
+            i += 1
+        inner = pattern[inner_start : i - 1]
+        quant = i
+        out.append((start, i, inner, quant))
+    return out
+
+
+def _quantifier_unbounded(pattern: str, at: int) -> bool:
+    if at >= len(pattern):
+        return False
+    c = pattern[at]
+    if c in "+*":
+        return True
+    if c == "?":
+        return False
+    if c == "{":
+        j = at + 1
+        while j < len(pattern) and pattern[j] in "0123456789,":
             j += 1
-        inner = pattern[start : j - 1]
-        quant = j < n and pattern[j] in "+*?"
-        if "|" in inner and quant:
-            parts = [_unescape_alt(p) for p in inner.split("|")]
-            for a in parts:
-                for b in parts:
-                    if a == b:
-                        continue
-                    if b.endswith("?") and b[:-1] == a:
-                        return True
-                    if a.endswith("?") and a[:-1] == b:
-                        return True
-        i = j + 1 if j < n else j
+        if j < len(pattern) and pattern[j] == "}":
+            body = pattern[at + 1 : j]
+            if "," in body:
+                return body.split(",", 1)[1].strip() == ""
+            return False
     return False
 
 
-def _process_findall(pat: str, text: str) -> list[str]:
-    if _HAS_REGEX:
-        rx = _regex.compile(pat)
-        return list(rx.findall(text, timeout=MATCH_TIMEOUT_S))[:100]
-    rx = std_re.compile(pat)
-    return rx.findall(text)[:100]
+def _alternation_unsafe_under_quantifier(pattern: str) -> bool:
+    for _s, end, inner, qidx in _group_ranges(pattern):
+        if "|" not in inner:
+            continue
+        if not _quantifier_unbounded(pattern, qidx):
+            continue
+        parts = _split_top_level_alt(inner)
+        for i, a in enumerate(parts):
+            for b in parts[i + 1 :]:
+                if _char_class_atom_overlap(a.strip(), b.strip()):
+                    return True
+    return False
 
 
-_PROC_POOL: ProcessPoolExecutor | None = None
+def _bounded_repeat_under_star(pattern: str) -> bool:
+    """(a{1,2})* style nested repetition."""
+    for _s, end, inner, qidx in _group_ranges(pattern):
+        if not _quantifier_unbounded(pattern, qidx):
+            continue
+        if std_re.search(r"\{\d", inner):
+            return True
+        if std_re.search(r"[+*?]", inner):
+            return True
+    return False
 
 
-def _pool() -> ProcessPoolExecutor:
-    global _PROC_POOL
-    if _PROC_POOL is None:
-        _PROC_POOL = ProcessPoolExecutor(max_workers=1)
-    return _PROC_POOL
-
-
-def timed_findall(compiled: Pattern[str] | str, text: str, *, timeout_s: float = MATCH_TIMEOUT_S) -> list[str]:
-    """Run findall with the regex module wall-clock timeout in every thread."""
-    pat = compiled if isinstance(compiled, str) else compiled.pattern
-    if len(text) > 2_000_000:
-        text = text[:2_000_000]
-    if not _HAS_REGEX:
-        return _process_findall(pat, text)
-    rx = _regex.compile(pat)
-    try:
-        return list(rx.findall(text, timeout=timeout_s))[:100]  # type: ignore[union-attr]
-    except Exception as e:  # noqa: BLE001
-        if "timed out" in str(e).lower():
-            raise PolicyError("pattern evaluation timed out") from e
-        raise
+def _nested_quantifier_unsafe(pattern: str) -> bool:
+    return bool(_NESTED_Q.search(pattern)) or _bounded_repeat_under_star(pattern)
 
 
 def validate_pattern(pattern: str) -> str:
     p = (pattern or "").strip()
     if not p or len(p) > _PATTERN_MAX:
         raise PolicyError(f"pattern must be 1-{_PATTERN_MAX} characters")
-    if _nested_quantifier_unsafe(p):
-        raise PolicyError("pattern rejected: nested quantifiers look unsafe (ReDoS)")
-    if _duplicate_alternation(p) or _optional_alt_redos(p):
+    if _nested_quantifier_unsafe(p) or _alternation_unsafe_under_quantifier(p):
         raise PolicyError("pattern rejected: overlapping alternation branches (ReDoS)")
     try:
         if _HAS_REGEX:
@@ -183,7 +190,6 @@ def validate_pattern(pattern: str) -> str:
 
 
 def _probe_compile(p: str) -> None:
-    """Lightweight live probe (no process pool) — avoids false rejects on benign patterns."""
     if not _HAS_REGEX:
         return
     rx = _regex.compile(p)
@@ -194,13 +200,22 @@ def _probe_compile(p: str) -> None:
             if "timed out" in str(e).lower():
                 raise PolicyError("pattern rejected: evaluation timed out") from e
             raise PolicyError(f"invalid regex: {e}") from e
-    if _nested_quantifier_unsafe(p) or _duplicate_alternation(p):
-        probe = "a" * PROBE_LEN + "!"
-        try:
-            rx.findall(probe, timeout=0.35)
-        except Exception as e:  # noqa: BLE001
-            if "timed out" in str(e).lower():
-                raise PolicyError("pattern rejected: evaluation timed out") from e
+
+
+def timed_findall(compiled: Pattern[str] | str, text: str, *, timeout_s: float = MATCH_TIMEOUT_S) -> list[str]:
+    pat = compiled if isinstance(compiled, str) else compiled.pattern
+    if len(text) > 2_000_000:
+        text = text[:2_000_000]
+    if not _HAS_REGEX:
+        rx = std_re.compile(pat)
+        return rx.findall(text)[:100]
+    rx = _regex.compile(pat)
+    try:
+        return list(rx.findall(text, timeout=timeout_s))[:100]  # type: ignore[union-attr]
+    except Exception as e:  # noqa: BLE001
+        if "timed out" in str(e).lower():
+            raise PolicyError("pattern evaluation timed out") from e
+        raise
 
 
 def compile_pattern(pattern: str) -> Pattern[str]:

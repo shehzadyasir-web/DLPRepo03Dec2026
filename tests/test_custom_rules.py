@@ -8,7 +8,7 @@ from dlp.policy import Policy
 
 
 def test_pattern_rejects_redos():
-    with pytest.raises(Exception, match="unsafe"):
+    with pytest.raises(Exception, match="unsafe|ReDoS|alternation"):
         custom_rules.validate_pattern(r"(a+)+$")
 
 

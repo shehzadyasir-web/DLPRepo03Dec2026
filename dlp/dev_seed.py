@@ -62,6 +62,7 @@ def seed_demo_agents(agents_svc) -> int:
         ("win-iso-011", "WS-ISO-11", "windows", "amd64", "1.2.0", "incident-response", "broad", False, now),
         ("lin-pilot-012", "lnx-pilot-12", "linux", "amd64", "1.2.0", "pilot", "pilot", False, now),
     ]
+    pol_serial, pol_ver = agents_svc.policy_serial()
     n = 0
     for aid, host, osn, arch, ver, group, ring, stale, seen in specs:
         prot = {"service_protected": True, "files_protected": True, "config_protected": True, "demo_fleet": True}
@@ -77,7 +78,7 @@ def seed_demo_agents(agents_svc) -> int:
             "queue_depth": 0,
             "protection": prot,
             "run_mode": "installed-service",
-            "policy": {"serial": 12, "version": "42", "fetched_at": now},
+            "policy": {"serial": pol_serial, "version": str(pol_ver or ""), "fetched_at": now},
             "channels": {"usb": True, "clipboard": True, "browser": True},
         }, f"dev-seed:{host}")
         agents_svc.db.execute(

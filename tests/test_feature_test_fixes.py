@@ -97,8 +97,6 @@ def test_compliance_pci_stable_30m_fake_clock(app, client, monkeypatch):
 
     client.post("/api/dev/load-fixtures", headers=H("sam"))
     base = dt.datetime(2026, 12, 7, 12, 0, tzinfo=dt.timezone.utc)
-    pci_before = client.get("/api/compliance/pci", headers=H("sam")).json
-    ctl_before = {c.get("requirement"): c.get("status") for c in pci_before.get("controls", [])}
     hb = app.config.get("DEMO_HEARTBEAT")
     agents = app.config["AGENTS"]
 
@@ -115,6 +113,10 @@ def test_compliance_pci_stable_30m_fake_clock(app, client, monkeypatch):
         if hb:
             hb.tick()
         agents.check_stale()
+
+    tick_at(base)
+    pci_before = client.get("/api/compliance/pci", headers=H("sam")).json
+    ctl_before = {c.get("requirement"): c.get("status") for c in pci_before.get("controls", [])}
 
     for mins in range(0, 36, 5):
         tick_at(base + dt.timedelta(minutes=mins))

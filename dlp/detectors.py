@@ -160,7 +160,7 @@ def detect_us_ssn(text: str) -> list[str]:
 _MYKAD = re.compile(r"\b(\d{2})(\d{2})(\d{2})-(\d{2})-(\d{4})\b")
 _MYKAD_PB = set(range(1, 17)) | set(range(21, 60)) | set(range(60, 69)) | {71, 72} | set(range(74, 80)) | set(range(82, 99))
 _MYKAD_COMPACT_CTX = re.compile(
-    r"(?i)\b(?:mykad|my\s*kad|nric|ic\s*no|identity\s*card|kad\s*pengenalan|\bic\b|\bkp\b|no\s*kp)\b",
+    r"(?i)\b(?:mykad|my\s*kad|nric|ic\s*no|identity\s*card|kad\s*pengenalan|\bic\b|\bkp\b|no\s*kp|no\.?\s*k/p)\b",
 )
 
 

@@ -230,6 +230,16 @@ class FleetMixin:
         self.store.audit(actor, "agent.revoke", aid, reason=reason)
 
     # ------------------------------------------------------------------ signed endpoint policy bundle
+    def policy_stale_gap_count(self) -> int:
+        serial, _ = self.policy_serial()
+        if not serial:
+            return 0
+        rows = self.db.execute(
+            "SELECT COUNT(*) AS n FROM coverage_gaps WHERE resolved_at IS NULL AND connector LIKE ?",
+            ("agent-policy:%",),
+        )
+        return int((rows or [{"n": 0}])[0].get("n") or 0)
+
     def policy_serial(self) -> tuple[int, int | None]:
         row = self.store.active_policy()
         if not row:
@@ -390,6 +400,9 @@ class AgentService(FleetMixin, ReleaseMixin):
                 self.db.execute("UPDATE agents SET policy_serial=?, policy_version=?, policy_fetched_at=? "
                                 "WHERE agent_id=?", (int(ps.get("serial") or 0), str(ps.get("version"))[:20],
                                                      str(ps.get("fetched_at") or "")[:40] or None, aid))
+                serial, _ = self.policy_serial()
+                if serial and int(ps.get("serial") or 0) >= serial:
+                    self.store.close_gap(f"agent-policy:{aid}", "agent fetched current policy", "none needed")
             if isinstance(b.get("channels"), dict):
                 self.db.execute("UPDATE agents SET channels=? WHERE agent_id=?", (json.dumps(b["channels"])[:2000], aid))
         else:
@@ -482,6 +495,13 @@ class AgentService(FleetMixin, ReleaseMixin):
         cutoff = (_now() - dt.timedelta(seconds=STALE_AFTER_SECONDS)).isoformat(timespec="seconds")
         serial, _ = self.policy_serial()
         activated_ago = _now().timestamp() - serial if serial else 0
+        policy_gap_ids = {
+            g["connector"][len("agent-policy:") :]
+            for g in (self.db.execute(
+                "SELECT connector FROM coverage_gaps WHERE resolved_at IS NULL AND connector LIKE ?",
+                ("agent-policy:%",),
+            ) or [])
+        }
         out = []
         for r in rows:
             r = dict(r)
@@ -492,8 +512,12 @@ class AgentService(FleetMixin, ReleaseMixin):
             r["policy_current"] = bool(serial) and int(r.get("policy_serial") or 0) >= serial
             pilot = self.pilot_lookup(r.get("device_group")) if (self.pilot_lookup and r.get("device_group")) else None
             r["pilot_policy_version"] = pilot.version if pilot is not None else None
-            r["policy_stale"] = (r["status"] == "active" and not r["policy_current"]
-                                 and activated_ago > POLICY_STALE_MINUTES * 60)
+            stale_by_serial = (
+                r["status"] == "active"
+                and not r["policy_current"]
+                and activated_ago > POLICY_STALE_MINUTES * 60
+            )
+            r["policy_stale"] = r["agent_id"] in policy_gap_ids or stale_by_serial
             r["pending_requests"] = [dict(x) for x in self.db.execute(
                 "SELECT id, action, reason, requester, created_at, status, approver, expires_at FROM agent_requests "
                 "WHERE agent_id = ? AND status IN ('pending','approved') ORDER BY created_at DESC", (r["agent_id"],))]

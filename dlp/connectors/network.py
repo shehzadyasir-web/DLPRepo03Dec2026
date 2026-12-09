@@ -27,11 +27,23 @@ def _lines(raw: Any) -> Iterable[dict]:
     if isinstance(raw, str):
         for line in raw.splitlines():
             if line.strip():
-                yield json.loads(line)
+                obj = json.loads(line)
+                yield from _expand_records(obj)
     elif isinstance(raw, dict):
         yield raw
+    elif isinstance(raw, list):
+        raise ValueError("network ingest expects a JSON object or NDJSON lines, not a JSON array")
     else:
-        yield from raw
+        for item in raw:
+            yield from _expand_records(item)
+
+
+def _expand_records(obj: Any) -> Iterable[dict]:
+    if isinstance(obj, list):
+        raise ValueError("network ingest expects a JSON object or NDJSON lines, not a JSON array")
+    if not isinstance(obj, dict):
+        raise ValueError("network event must be a JSON object")
+    yield obj
 
 
 class NetworkConnector(Connector):

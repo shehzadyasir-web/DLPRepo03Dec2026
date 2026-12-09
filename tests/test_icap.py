@@ -134,6 +134,13 @@ def test_enforce_returns_a_block_page_only_for_enforce_mode_blocks(icap, svc):
     assert reqmod(s3.server_address[1], CARD)[0].startswith("ICAP/1.0 204")
 
 
+def test_monitor_preview_2mb_pan_returns_ok_not_500(icap, store):
+    body = b"x" * (2 * 1024 * 1024) + CARD
+    s = icap(max_body=10 * 1024 * 1024)
+    status, _, _, _ = reqmod(s.server_address[1], body, preview=4096)
+    assert status.startswith(("ICAP/1.0 200", "ICAP/1.0 204"))
+
+
 def test_body_over_the_limit_is_passed_and_counted_uninspected(icap):
     s = icap(max_body=64)
     status, _, _, _ = reqmod(s.server_address[1], b"x" * 200 + CARD)

@@ -58,7 +58,8 @@ func (r *rule) isEnabled() bool {
 }
 
 type policyDoc struct {
-	Rules []rule `yaml:"rules"`
+	Org   orgBlock `yaml:"org"`
+	Rules []rule   `yaml:"rules"`
 }
 
 func findingSet(findings []string) map[string]bool {
@@ -76,11 +77,29 @@ func identifierHits(when whenClause, findings []string) int {
 	fs := findingSet(findings)
 	n := 0
 	for _, id := range when.Identifiers {
-		if fs[strings.ToLower(id)] {
+		if identifierMatch(fs, id) {
 			n++
 		}
 	}
 	return n
+}
+
+var findingAliases = map[string][]string{
+	"credit_card": {"credit_card", "pci_card"},
+	"pci_card":    {"pci_card", "credit_card"},
+}
+
+func identifierMatch(fs map[string]bool, id string) bool {
+	keys := []string{strings.ToLower(strings.TrimSpace(id))}
+	if al, ok := findingAliases[strings.ToLower(id)]; ok {
+		keys = al
+	}
+	for _, k := range keys {
+		if fs[k] {
+			return true
+		}
+	}
+	return false
 }
 
 // Decide returns the strongest action among enabled rules whose scope matches (simplified Phase 1 evaluator).
@@ -105,6 +124,13 @@ func Decide(policyYAML []byte, ev EventAttrs) (action string, ruleIDs []string) 
 	findings := ResolveFindings(ev)
 	hasContent := strings.TrimSpace(ev.ContentText) != "" || len(findings) > 0
 	vis := strings.ToLower(strings.TrimSpace(ev.Visibility))
+	internalDomains := make([]string, 0, len(doc.Org.InternalDomains))
+	for _, d := range doc.Org.InternalDomains {
+		d = strings.ToLower(strings.TrimSpace(d))
+		if d != "" {
+			internalDomains = append(internalDomains, d)
+		}
+	}
 	for _, r := range doc.Rules {
 		if !r.isEnabled() || !channelOK(r.Channels, ev.Channel) {
 			continue
@@ -123,7 +149,7 @@ func Decide(policyYAML []byte, ev EventAttrs) (action string, ruleIDs []string) 
 			!listOK(r.Scope.Protocols, prot) || !listOK(r.Scope.EncryptionStates, enc) {
 			continue
 		}
-		if r.Scope.ExternalOnly && !externalDestination(ev) {
+		if r.Scope.ExternalOnly && !externalDestination(ev, internalDomains) {
 			continue
 		}
 		if w := strings.ToLower(strings.TrimSpace(r.When.Visibility)); w != "" {
@@ -202,23 +228,6 @@ func first(vals ...string) string {
 		}
 	}
 	return ""
-}
-
-func externalDestination(ev EventAttrs) bool {
-	url := ""
-	if ev.Attributes != nil {
-		url = ev.Attributes["url"]
-	}
-	if url == "" {
-		return true
-	}
-	low := strings.ToLower(url)
-	for _, hint := range []string{"acme.example", "corp.acme.example", "127.0.0.1", "localhost"} {
-		if strings.Contains(low, hint) {
-			return false
-		}
-	}
-	return true
 }
 
 // Enrich sets default scope attrs per channel (matches dlp/event_scope.py).

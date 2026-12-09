@@ -143,11 +143,12 @@ class SiemForwarder:
         qd = outbox.depth(self.db, dest_id) if dest_id else outbox.depth(self.db)
         if err and (ok is None or err >= ok):
             return False
-        if ok and qd == 0 and not stats.get("last_error"):
-            return True
         if not ok:
             return False
-        return (now - ok).total_seconds() <= max_age_s
+        age = (now - ok).total_seconds()
+        if qd == 0 and not stats.get("last_error") and 0 <= age <= max_age_s:
+            return True
+        return False
 
     def emit_audit(self, entry: dict) -> None:
         self._emit("audit", entry)

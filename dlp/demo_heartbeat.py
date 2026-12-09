@@ -53,6 +53,7 @@ class DemoHeartbeatService:
             osn = str(r.get("os") or "windows")
             arch = str(r.get("arch") or "amd64")
             ver = str(r.get("version") or "1.2.0-demo")
+            pol_serial, pol_ver = self._agents.policy_serial()
             self._agents.heartbeat({
                 "agent_id": aid,
                 "host": host,
@@ -63,7 +64,7 @@ class DemoHeartbeatService:
                 "queue_depth": 0,
                 "protection": prot,
                 "run_mode": "installed-service",
-                "policy": {"serial": 12, "version": "42", "fetched_at": now},
+                "policy": {"serial": pol_serial, "version": str(pol_ver or ""), "fetched_at": now},
             }, "demo-heartbeat-sim")
             n += 1
         return n

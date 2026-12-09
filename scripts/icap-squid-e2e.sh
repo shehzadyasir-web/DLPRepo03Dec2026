@@ -120,7 +120,7 @@ if [[ "${DLP_ICAP_SQUID_E2E:-}" == "1" ]]; then
   echo "=== Squid native matrix (PAN/AWS/github) ==="
   MATRIX_POLICY="${DLP_ICAP_E2E_POLICY:-$ROOT/policies/default.yaml}"
   export DLP_ICAP_ENFORCE=1
-  for row in "pan|4111111111111111|403" "aws|AKIAIOSFODNN7EXAMPLE|403" "github|ghp_1234567890abcdefghijklmnopqrstuvwxyz1234|403" "benign|hello|2xx"; do
+  for row in "pan|4111111111111111|403" "aws|AKIAIOSFODNN7EXAMPLE|403" "github|ghp_1234567890abcdefghijklmnopqrstuvwxyz1234|403" "bypass|test PAN 4111111111111111 via http://upload.partner-ext.net/upload?next=acme.example|403" "benign|hello|2xx"; do
     IFS='|' read -r tag payload want <<<"$row"
     code=$(curl -sS -x "$PROXY" -X POST http://lab.example/upload -H 'Content-Type: text/plain' \
       --data "$payload" -o "/tmp/squid-${tag}.out" -w '%{http_code}' || true)

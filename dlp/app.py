@@ -1631,6 +1631,10 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         hb = app.config.get("DEMO_HEARTBEAT")
         if hb is not None:
             out["demo_heartbeat"] = hb.tick()
+        agents.check_stale()
+        if hb is not None:
+            hb.tick()
+            agents.check_stale()
         if b.get("compliance_demo", True):
             out["compliance_fixup"] = seed_compliance_fixup(store, app.config.get("ACCOUNTS"))
             from .dev_seed import (
