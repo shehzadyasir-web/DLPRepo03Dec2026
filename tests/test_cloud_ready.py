@@ -42,7 +42,7 @@ def test_production_config_accepted_and_defaults():
     ({"DLP_DATABASE_URL": ""}, "PostgreSQL URL"),
     ({"DLP_EVIDENCE_KEYS": ""}, "DLP_EVIDENCE_KEYS is required"),
     ({"DLP_DEV_MODE": "1"}, "DLP_DEV_MODE"),
-    ({"DLP_USERS_FILE": "", "DLP_LOCAL_ACCOUNTS": "0"}, "DLP_OIDC_ISSUER"),
+    ({"DLP_USERS_FILE": "", "DLP_LOCAL_ACCOUNTS": "0"}, "configure SSO (OIDC or SAML)"),
     ({"DLP_REQUIRE_MFA": "0"}, "DLP_REQUIRE_MFA=0 is not allowed"),
     ({"DLP_ALLOW_STATIC_HUMAN_TOKENS": "1"}, "bypasses MFA"),
     ({"DLP_OIDC_ISSUER": "https://idp.example", "DLP_OIDC_CLIENT_ID": "c", "DLP_OIDC_MFA_AMR": "",

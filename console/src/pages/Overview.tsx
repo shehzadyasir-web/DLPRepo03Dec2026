@@ -187,9 +187,14 @@ export default function OverviewPage() {
         </div>
         <div className="card">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <h3 className="card-title">Compliance rate</h3>
+            <h3 className="card-title" title="Pass rate from compliance framework checks in the selected range; not tied to incident closure times.">
+              Compliance rate
+            </h3>
             <span className="kpi-value tabular">{fmtPassRatePct(compliance?.overall_pct)}%</span>
           </div>
+          <p className="muted" style={{ fontSize: 11, marginTop: 4 }}>
+            Framework pass rates are independent of MTTIR below (incident response vs. control posture).
+          </p>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 12, marginTop: 8 }}>
             {FW_META.map((fw) => {
               const ring = compliance?.frameworks?.[fw.id];
@@ -232,6 +237,7 @@ export default function OverviewPage() {
           label="MTTIR (h)"
           value={fmtHours(kpis?.mttir_hours ?? kpis?.mttr_hours)}
           emptyLabel="No closed incidents"
+          hint="Mean time to incident resolution from closed incidents only; unrelated to compliance % above."
         />
         <KpiTile
           label="MTTC (h)"
@@ -415,16 +421,18 @@ function KpiTile({
   suffix,
   trend,
   emptyLabel = "—",
+  hint,
 }: {
   label: string;
   value?: number;
   suffix?: string;
   trend?: string;
   emptyLabel?: string;
+  hint?: string;
 }) {
   const display = value != null && !Number.isNaN(value) ? `${value}${suffix ?? ""}` : emptyLabel;
   return (
-    <div className="card">
+    <div className="card" title={hint}>
       <div className="muted">{label}</div>
       <div className="kpi-value tabular" style={display === emptyLabel ? { fontSize: 18 } : undefined}>{display}</div>
       {trend ? <span className="trend-up">{trend}</span> : null}

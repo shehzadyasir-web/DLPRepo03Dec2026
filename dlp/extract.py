@@ -250,7 +250,8 @@ def _image(data: bytes) -> Extracted:
 
     text, method = run_tesseract_variants(data, _tesseract_once)
     if text and text.strip():
-        return Extracted(text, method=method or "ocr")
+        pub_method = "ocr" if (method or "").startswith("ocr") else (method or "ocr")
+        return Extracted(text, method=pub_method)
     rc, out, _ = _run(["tesseract", "stdin", "stdout", "-l", "eng", "--psm", "6"], data)
     text = out.decode("utf-8", "replace") if rc == 0 else ""
     return Extracted(text, method="ocr") if text.strip() else Extracted(None, "OCR found no text")

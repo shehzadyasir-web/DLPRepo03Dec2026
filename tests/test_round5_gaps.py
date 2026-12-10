@@ -110,7 +110,7 @@ def test_saml_unsigned_rejected():
 <saml:Subject><saml:NameID>analyst@test</saml:NameID></saml:Subject>
 </saml:Assertion></samlp:Response>"""
     pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
-    cfg = SamlConfig("sp", "http://127.0.0.1/acs", "https://idp.test", "https://idp.test/sso", pem, {"analyst": ["analyst"]})
+    cfg = SamlConfig("dlp-console", "http://127.0.0.1/acs", "https://idp.test", "https://idp.test/sso", pem, {"analyst": ["analyst"]})
     v = SamlVerifier(cfg)
     with pytest.raises(Exception):
         v.parse_response(base64.b64encode(xml).decode())
@@ -121,7 +121,10 @@ def test_saml_signed_fixture_parses():
     from dlp.saml_auth import SamlConfig, SamlVerifier
 
     b64, pem = build_signed_response("analyst@test", "analyst")
-    v = SamlVerifier(SamlConfig("sp", ACS, IDP, "https://idp.test/sso", pem, {"analyst": ["analyst"]}))
+    from dlp.saml_auth import clear_saml_replay_cache
+
+    clear_saml_replay_cache()
+    v = SamlVerifier(SamlConfig("dlp-console", ACS, IDP, "https://idp.test/sso", pem, {"analyst": ["analyst"]}))
     p = v.parse_response(b64)
     assert p.username == "analyst@test"
     assert "analyst" in p.roles
@@ -131,6 +134,9 @@ def test_saml_acs_route(monkeypatch):
     from tests.fixtures.saml_signed import ACS, IDP, build_signed_response
     from dlp.saml_auth import SamlConfig, SamlVerifier
 
+    from dlp.saml_auth import clear_saml_replay_cache
+
+    clear_saml_replay_cache()
     b64, pem = build_signed_response("aud@test", "auditor")
     monkeypatch.setenv("DLP_SAML_IDP_ENTITY_ID", IDP)
     monkeypatch.setenv("DLP_SAML_IDP_CERT", pem)

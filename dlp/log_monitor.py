@@ -44,6 +44,9 @@ class LogMonitorService:
 
     def stop(self) -> None:
         self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=2.0)
+            self._thread = None
 
     def _cfg(self) -> dict:
         pol = self.policy_lookup() if self.policy_lookup else None

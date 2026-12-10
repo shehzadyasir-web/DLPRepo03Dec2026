@@ -1452,16 +1452,19 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
             ep = agent_silence.open_episode(
                 store.db, aid, rows[0]["host"], silent_since=str(rows[0]["last_seen"]),
             )
-        ep = agent_silence.document_episode(
-            store.db,
-            ep["id"],
-            disposition,
-            g.principal.username,
-            note,
-            owner=owner,
-            review_until=review_until,
-            store=store,
-        )
+        try:
+            ep = agent_silence.document_episode(
+                store.db,
+                ep["id"],
+                disposition,
+                g.principal.username,
+                note,
+                owner=owner,
+                review_until=review_until,
+                store=store,
+            )
+        except ValueError as ex:
+            return jsonify(error=str(ex)), 400
         agents.check_stale()
         return jsonify(episode=ep)
 

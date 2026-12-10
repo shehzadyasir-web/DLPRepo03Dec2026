@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"image"
 	"os"
 	"path/filepath"
 	"strings"
@@ -85,7 +86,19 @@ func ocrImageBytes(name string, data []byte) (string, string) {
 	}
 	txt, detail := runTesseractVariants(variants)
 	if txt == "" {
+		if im, _, err := image.Decode(bytes.NewReader(data)); err == nil {
+			if alt := rotationSweepOCR(im); alt != "" {
+				return alt, ""
+			}
+		}
 		return "", "OCR found no text (" + detail + ")"
+	}
+	if len(detectCreditCard(txt)) == 0 && len(detectMyKad(txt)) == 0 {
+		if im, _, err := image.Decode(bytes.NewReader(data)); err == nil {
+			if alt := rotationSweepOCR(im); alt != "" {
+				txt = alt
+			}
+		}
 	}
 	return txt, ""
 }

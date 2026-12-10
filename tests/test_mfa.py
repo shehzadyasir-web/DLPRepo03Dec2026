@@ -53,7 +53,7 @@ def test_passwords():
     assert not mfa.verify_password(PW, None) and not mfa.verify_password(PW, "garbage")
     assert mfa.password_problems("short", "bob") and mfa.password_problems("bob-is-my-password-1", "bob@x")
     assert mfa.password_problems("aaaaaaaaaaaaaaa", "x") and mfa.password_problems(PW, "u") == []
-    assert mfa.otpauth_uri("a@b.c", "ABC").startswith("otpauth://totp/DLP%20Console%3Aa%40b.c?secret=ABC")
+    assert mfa.otpauth_uri("a@b.c", "ABC").startswith("otpauth://totp/DataWarden%3Aa%40b.c?secret=ABC")
 
 
 # ---------------------------------------------------------------------------- helpers

@@ -38,6 +38,33 @@ def _branch_overlap(a: str, b: str) -> bool:
     return len(short) == 1 and suffix and all(c == short[0] for c in suffix)
 
 
+def _expand_char_class(atom: str) -> set[str] | None:
+    atom = atom.strip()
+    if len(atom) == 1 and atom not in ".^$[]()+*?{|}":
+        return {atom}
+    if atom in (r"\w", r"\d", r"\s", r"\S", r"."):
+        return None
+    if atom.startswith("[") and atom.endswith("]"):
+        inner = atom[1:-1]
+        chars: set[str] = set()
+        i = 0
+        while i < len(inner):
+            if inner[i] == "\\" and i + 1 < len(inner):
+                chars.add(inner[i + 1])
+                i += 2
+                continue
+            if i + 2 < len(inner) and inner[i + 1] == "-":
+                start, end = inner[i], inner[i + 2]
+                for o in range(ord(start), ord(end) + 1):
+                    chars.add(chr(o))
+                i += 3
+                continue
+            chars.add(inner[i])
+            i += 1
+        return chars
+    return None
+
+
 def _char_class_atom_overlap(a: str, b: str) -> bool:
     """Overlap between char-class atoms like \\w, \\d, [a-z], and literals."""
     a, b = a.strip(), b.strip()
@@ -62,7 +89,59 @@ def _char_class_atom_overlap(a: str, b: str) -> bool:
     if len(b) == 1 and len(a) > 2 and a.startswith("[") and a.endswith("]"):
         inner = a[1:-1].replace("-", "")
         return b.lower() in inner.lower()
+    sa, sb = _expand_char_class(a), _expand_char_class(b)
+    if sa is not None and sb is not None and sa & sb:
+        return True
     return _branch_overlap(a, b)
+
+
+def _alternation_prefix_overlap(parts: list[str]) -> bool:
+    decoded = [_unescape_alt(p.strip()) for p in parts]
+    for i, a in enumerate(decoded):
+        for b in decoded[i + 1 :]:
+            if not a or not b:
+                continue
+            if a.startswith(b) or b.startswith(a):
+                return True
+            if _branch_overlap(a, b):
+                return True
+    return False
+
+
+def _star_group_has_required_literal_suffix(pattern: str) -> bool:
+    """Allow (a|b|ab)*c style patterns when a literal suffix follows the star."""
+    for _s, end, inner, qidx in _group_ranges(pattern):
+        if "|" not in inner or not _quantifier_unbounded(pattern, qidx):
+            continue
+        i = qidx
+        while i < len(pattern) and pattern[i] in "+*?":
+            i += 1
+        if i >= len(pattern):
+            continue
+        if pattern[i] in ")|*+?":
+            continue
+        if pattern[i] in "$^":
+            continue
+        if pattern[i] == "\\" and i + 1 < len(pattern) and pattern[i + 1] in r"dDwWbB":
+            return True
+        if pattern[i] not in "()|.[]{}*+?^$\\":
+            return True
+    return False
+
+
+def _wildcard_alt_star(pattern: str) -> bool:
+    r"""Reject (\s|\S)* and (.|\n)* style total overlap."""
+    for _s, _end, inner, qidx in _group_ranges(pattern):
+        if "|" not in inner or not _quantifier_unbounded(pattern, qidx):
+            continue
+        parts = [p.strip() for p in _split_top_level_alt(inner)]
+        if r"\s" in parts and r"\S" in parts:
+            return True
+        if "." in parts and (r"\n" in parts or r"\N" in parts):
+            return True
+        if r"\w" in parts and "_" in parts:
+            return True
+    return False
 
 
 def _split_top_level_alt(inner: str) -> list[str]:
@@ -149,6 +228,8 @@ def _alternation_unsafe_under_quantifier(pattern: str) -> bool:
         if not _quantifier_unbounded(pattern, qidx):
             continue
         parts = _split_top_level_alt(inner)
+        if _alternation_prefix_overlap(parts):
+            return True
         for i, a in enumerate(parts):
             for b in parts[i + 1 :]:
                 if _char_class_atom_overlap(a.strip(), b.strip()):
@@ -176,7 +257,10 @@ def validate_pattern(pattern: str) -> str:
     p = (pattern or "").strip()
     if not p or len(p) > _PATTERN_MAX:
         raise PolicyError(f"pattern must be 1-{_PATTERN_MAX} characters")
-    if _nested_quantifier_unsafe(p) or _alternation_unsafe_under_quantifier(p):
+    alt_unsafe = _alternation_unsafe_under_quantifier(p)
+    if alt_unsafe and not _star_group_has_required_literal_suffix(p):
+        raise PolicyError("pattern rejected: overlapping alternation branches (ReDoS)")
+    if _nested_quantifier_unsafe(p) or _wildcard_alt_star(p):
         raise PolicyError("pattern rejected: overlapping alternation branches (ReDoS)")
     try:
         if _HAS_REGEX:

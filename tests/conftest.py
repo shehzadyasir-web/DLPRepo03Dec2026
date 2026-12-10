@@ -151,6 +151,12 @@ def app(db, users_file, tmp_path, monkeypatch):
     a = appmod.create_app("ignored://", users_file, tmp_path / "data", dev_mode=True)
     a.config["TESTING"] = True
     yield a
+    dh = a.config.get("DEMO_HEARTBEAT")
+    if dh is not None:
+        dh.close()
+    lm = a.config.get("LOG_MONITOR")
+    if lm is not None:
+        lm.stop()
     n = a.config.get("NOTIFIER")
     if n is not None and getattr(n, "enabled", False):
         n.close()

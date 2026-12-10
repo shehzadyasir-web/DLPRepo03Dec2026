@@ -8,7 +8,8 @@ PG_PORT="${DLP_CI_PG_PORT:-55432}"
 export DLP_DATABASE_URL="${DLP_DATABASE_URL:-postgresql://dlp:dlp-ci-pass@127.0.0.1:${PG_PORT}/dlp_test}"
 export DLP_ENV="${DLP_ENV:-production}"
 export DLP_DEV_MODE="${DLP_DEV_MODE:-0}"
-export DLP_PYTEST_STATIC_TOKENS="${DLP_PYTEST_STATIC_TOKENS:-1}"
+export DLP_PYTEST_STATIC_TOKENS="${DLP_PYTEST_STATIC_TOKENS:-0}"
+export DLP_LOCAL_ACCOUNTS="${DLP_LOCAL_ACCOUNTS:-0}"
 export DLP_EVIDENCE_KEYS="${DLP_EVIDENCE_KEYS:-$(python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')}"
 export DLP_OCR="${DLP_OCR:-1}"
 export WEB_CONCURRENCY="${WEB_CONCURRENCY:-4}"
@@ -18,18 +19,29 @@ DATA_DIR="${DLP_DATA_DIR:-/tmp/dlp-prod-ci-$$}"
 mkdir -p "$DATA_DIR"
 export DLP_DATA_DIR="$DATA_DIR"
 export DLP_USERS_FILE="$DATA_DIR/users.yaml"
-python3 <<'PY'
-import os, yaml
+eval "$(python3 <<'PY'
+import os
 from pathlib import Path
+import yaml
 from dlp.rbac import token_hash
+from tests.fixtures.saml_signed import ACS, IDP, build_signed_response
+
 p = Path(os.environ["DLP_USERS_FILE"])
 p.write_text(yaml.safe_dump({"users": {
     "svc": {"roles": ["ingest_service"], "token_sha256": token_hash("load-svc-token")},
-    "sam": {"roles": ["admin", "analyst"], "token_sha256": token_hash("load-human-token")},
 }}))
+_, pem = build_signed_response()
+print(f'export DLP_SAML_IDP_ENTITY_ID="{IDP}"')
+print(f'export DLP_SAML_IDP_SSO_URL="https://idp.ci.test/sso"')
+print(f'export DLP_SAML_ACS_URL="{ACS}"')
+print(f'export DLP_SAML_ENTITY_ID="dlp-console"')
+print(f'export DLP_SAML_ROLE_MAP=\'{{"analyst": ["analyst"], "admin": ["admin"]}}\'')
+pem_path = Path(os.environ["DLP_DATA_DIR"]) / "idp-ci.pem"
+pem_path.write_text(pem)
+print(f'export DLP_SAML_IDP_CERT_FILE="{pem_path}"')
 PY
+)"
 export DLP_LOAD_TOKEN=load-svc-token
-export DLP_LOAD_HUMAN_TOKEN=load-human-token
 
 chmod +x scripts/mixed_load_benchmark.py scripts/write_performance_md.py
 python3 -m dlp.cli migrate
@@ -56,6 +68,24 @@ cleanup() {
   wait "$DLPD_PID" 2>/dev/null || true
 }
 trap cleanup EXIT
+
+export DLP_LOAD_HUMAN_TOKEN="$(python3 <<'PY'
+import os
+import urllib.parse
+import urllib.request
+from tests.fixtures.saml_signed import build_signed_response
+from dlp.saml_auth import clear_saml_replay_cache
+
+clear_saml_replay_cache()
+b64, _ = build_signed_response("load-analyst@acme.example", "analyst")
+base = f"http://{os.environ['DLP_HOST']}:{os.environ['DLP_PORT']}"
+body = urllib.parse.urlencode({"SAMLResponse": b64}).encode()
+req = urllib.request.Request(base + "/api/auth/saml/acs", data=body, method="POST")
+with urllib.request.urlopen(req, timeout=30) as r:
+    import json
+    print(json.load(r)["token"])
+PY
+)"
 
 # Steady load (~2 min); fail CI if error rate > 1%
 set +e
@@ -108,7 +138,8 @@ RECOV_JSON=$(python3 scripts/mixed_load_benchmark.py --base "http://${DLP_HOST}:
 python3 scripts/write_performance_md.py \
   --steady "$STEADY_JSON" --outage "$OUTAGE_JSON" --recovery "$RECOV_JSON" \
   --worker-killed "$WORKER_KILLED" --recovery-ms "$RECOVERY_MS" \
-  --gunicorn-workers "$WEB_CONCURRENCY" --database-url "$DLP_DATABASE_URL"
+  --gunicorn-workers "$WEB_CONCURRENCY" --database-url "$DLP_DATABASE_URL" \
+  --pg-restarted "${PG_RESTARTED:-skipped}"
 echo "PG_RESTARTED=${PG_RESTARTED:-skipped}"
 
 exit "$STEADY_RC"

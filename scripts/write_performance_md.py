@@ -20,6 +20,7 @@ def main() -> int:
     ap.add_argument("--recovery-ms", default="0")
     ap.add_argument("--gunicorn-workers", default="4")
     ap.add_argument("--database-url", default="")
+    ap.add_argument("--pg-restarted", default="skipped")
     args = ap.parse_args()
     steady = json.loads(args.steady) if args.steady.strip() else {}
     outage = json.loads(args.outage) if args.outage.strip() else {}
@@ -38,6 +39,7 @@ _Last updated: {ts}_
 
 - Gunicorn workers: {args.gunicorn_workers}; entrypoint `dlp.wsgi:app`; PostgreSQL URL configured for CI.
 - Worker killed during outage window: **{args.worker_killed}** (gunicorn master respawns).
+- PostgreSQL hard restart during load: **{args.pg_restarted}** (pool reconnect + retry on `OperationalError`).
 - Estimated recovery window after worker kill: **{args.recovery_ms} ms** (no incident ingest acknowledged loss in steady+recovery error budgets).
 - CI fails steady state when error rate > 1%.
 """

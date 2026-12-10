@@ -7,4 +7,5 @@ psycopg[binary,pool]>=3.1,<4
 gunicorn>=22,<24
 segno>=1.6       # optional: QR code at MFA enrollment (manual key entry works without it)
 Pillow>=10       # decompression-bomb / corrupt-image guard in dlp/extract.py (OCR still uses Tesseract)
-regex>=2024.4.28 # timed custom-rule patterns (ReDoS-safe evaluation)
+regex>=2024.4.28 # timed custom-rule patterns when RE2 unavailable
+google-re2>=1.1  # linear-time custom-rule evaluation in production

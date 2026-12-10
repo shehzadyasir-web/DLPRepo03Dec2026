@@ -41,10 +41,16 @@ def ensure_table(db: Any) -> None:
 def _parse_ts(ts: str | None) -> dt.datetime | None:
     if not ts:
         return None
+    raw = str(ts).strip()
+    if not raw:
+        return None
     try:
-        return dt.datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+        parsed = dt.datetime.fromisoformat(raw.replace("Z", "+00:00"))
     except ValueError:
         return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=dt.timezone.utc)
+    return parsed.astimezone(dt.timezone.utc)
 
 
 def _now() -> dt.datetime:

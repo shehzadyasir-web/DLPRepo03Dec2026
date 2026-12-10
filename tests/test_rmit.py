@@ -22,14 +22,15 @@ def test_rmit_evidence_is_scoped_and_export_is_audited(app, client):
     controls = {c["reference"]: c for c in report["controls"]}
     assert "endpoint (" in controls["Appendix 5 B.2"]["application_evidence"]
     assert "email (" not in controls["Appendix 5 B.2"]["application_evidence"]
-    assert controls["Appendix 5 B.4"]["application_evidence"].startswith("5 enabled rules")
+    assert "enabled rules reference the MyKad detector" in controls["Appendix 5 B.4"]["application_evidence"]
 
     export = client.get(path + ".csv", headers=auth("malaysia"))
     assert export.status_code == 200
     assert "attachment;" in export.headers["Content-Disposition"]
     rows = list(csv.DictReader(StringIO(export.text)))
     assert {row["reference"] for row in rows} == controls.keys()
-    assert rows[1]["application_evidence"] == controls["Appendix 5 B.2"]["application_evidence"]
+    b2 = next(row for row in rows if row["reference"] == "Appendix 5 B.2")
+    assert b2["application_evidence"] == controls["Appendix 5 B.2"]["application_evidence"]
     audits = client.get("/api/audit?action=report.export", headers=auth("aud")).json["entries"]
     assert audits[0]["target"] == "bnm-rmit-evidence.csv"
     assert client.get("/api/compliance/pci", headers=auth("malaysia")).status_code == 200

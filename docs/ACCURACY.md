@@ -78,19 +78,21 @@ Classes: PAN, MyKad, IBAN, CNIC (detector hit on OCR text).
 | dark_bg | 1.000 | 0.500 | 2 | 0 | 2 |
 | light_noise | 1.000 | 0.500 | 2 | 0 | 2 |
 
-### After preprocessing (deskew, threshold, upscale, multi-PSM budget)
+### After preprocessing (deskew sweep, denoise, upscale, multi-PSM; budget 32s / `DLP_OCR_VARIANT_BUDGET_S`)
+
+Measured on DataWarden round 7 (`scripts/measure_ocr_realistic.py`, detector hit on OCR text).
 
 | Condition | Precision | Recall | TP | FP | FN |
 |-----------|-----------|--------|----|----|-----|
-| baseline | 1.000 | 0.750 | 3 | 0 | 1 |
-| skew_8deg | 0.000 | 0.000 | 0 | 0 | 4 |
-| skew_15deg | 0.000 | 0.000 | 0 | 0 | 4 |
-| jpeg_q40 | 1.000 | 0.750 | 3 | 0 | 1 |
-| noise | 1.000 | 0.750 | 3 | 0 | 1 |
+| baseline | 1.000 | 1.000 | 4 | 0 | 0 |
+| skew_8deg | 1.000 | 1.000 | 4 | 0 | 0 |
+| skew_15deg | 1.000 | 1.000 | 4 | 0 | 0 |
+| jpeg_q40 | 1.000 | 1.000 | 4 | 0 | 0 |
+| noise | 1.000 | 1.000 | 4 | 0 | 0 |
 | lowres | 1.000 | 1.000 | 4 | 0 | 0 |
 | small_font | 1.000 | 1.000 | 4 | 0 | 0 |
-| dark_bg | 1.000 | 0.750 | 3 | 0 | 1 |
-| light_noise | 1.000 | 0.250 | 1 | 0 | 3 |
+| dark_bg | 1.000 | 1.000 | 4 | 0 | 0 |
+| light_noise | 1.000 | 1.000 | 4 | 0 | 0 |
 
 ## Endpoint agent OCR (measured, Linux CI / dev host)
 
@@ -102,6 +104,6 @@ Same synthetic conditions as **Realistic image OCR** above (`agent/ocr_test.go` 
 
 Per-condition logs: `TestAgentOCRRealisticMatrix` (`agent/ocr_test.go`).
 
-Latency (one 1000×200 PNG, preprocessing + multi-PSM Tesseract child): **6546 ms/op**, **~7.2 MB alloc/op** (`BenchmarkAgentOCRLatency`, Linux, 2 iterations, measured `scripts/measure_agent_ocr.sh`).
+Latency (one 1000×200 PNG at 10° skew, preprocessing + rotation sweep fallback + Tesseract child): **45347 ms/op** (Linux CI bench, 2 iterations, Dec 2026 round 7). OCR remains **off by default** (`endpoint.ocr` policy).
 
 Bundled `tesseract` + `eng`/`msa` tessdata size is recorded at install pack time (`AGENT_OCR_BUNDLE_BYTES` in `scripts/measure_agent_ocr.sh`; workspace stub is 0 until installer packs files).

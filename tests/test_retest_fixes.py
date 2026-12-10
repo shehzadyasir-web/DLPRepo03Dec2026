@@ -34,7 +34,7 @@ def test_redos_fail_closed_on_timeout(monkeypatch):
     def boom(*_a, **_k):
         raise PolicyError("pattern evaluation timed out")
 
-    monkeypatch.setattr("dlp.safe_regex.timed_findall", boom)
+    monkeypatch.setattr("dlp.detectors._regex_findall", lambda *a, **k: boom())
     det = detectors.make_pattern_detector(r"abc")
     assert detectors._REGEX_TIMEOUT_HIT in det("needle")
 

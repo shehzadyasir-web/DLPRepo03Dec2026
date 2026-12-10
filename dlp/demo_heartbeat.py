@@ -28,6 +28,9 @@ class DemoHeartbeatService:
 
     def close(self) -> None:
         self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=2.0)
+            self._thread = None
 
     def tick(self) -> int:
         """One heartbeat pass (for tests with fake clock)."""

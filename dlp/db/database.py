@@ -113,15 +113,31 @@ class Database:
                 return [{k: (v.isoformat() if isinstance(v, _dt.datetime) else v) for k, v in r.items()}
                         for r in rows]
             conn = getattr(self._local, "tx", None)
-            try:
-                if conn is not None:
-                    cur = conn.execute(sql.replace("?", "%s"), params)
-                    return (norm(cur.fetchall()) if cur.description else []), cur.rowcount
-                with self._pool.connection() as c:
-                    cur = c.execute(sql.replace("?", "%s"), params)
-                    return (norm(cur.fetchall()) if cur.description else []), cur.rowcount
-            except psycopg.errors.IntegrityError as e:
-                raise IntegrityError(str(e)) from e
+            import time as _time
+
+            last_err: Exception | None = None
+            for attempt in range(4):
+                try:
+                    if conn is not None:
+                        cur = conn.execute(sql.replace("?", "%s"), params)
+                        return (norm(cur.fetchall()) if cur.description else []), cur.rowcount
+                    with self._pool.connection() as c:
+                        cur = c.execute(sql.replace("?", "%s"), params)
+                        return (norm(cur.fetchall()) if cur.description else []), cur.rowcount
+                except psycopg.errors.IntegrityError as e:
+                    raise IntegrityError(str(e)) from e
+                except (psycopg.OperationalError, psycopg.InterfaceError) as e:
+                    last_err = e
+                    if conn is not None:
+                        raise
+                    try:
+                        self._pool.check()
+                    except Exception:  # noqa: BLE001
+                        pass
+                    _time.sleep(0.15 * (attempt + 1))
+            if last_err is not None:
+                raise last_err
+            raise RuntimeError("database execute failed without error")
 
     @contextmanager
     def transaction(self) -> Iterator["Database"]:

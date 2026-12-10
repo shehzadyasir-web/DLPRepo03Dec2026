@@ -370,24 +370,40 @@ def detect_customer_records(text: str) -> list[str]:
 _REGEX_TIMEOUT_HIT = "__DLP_REGEX_TIMEOUT__"
 
 
+def _regex_findall(pat, text: str, pattern: str) -> list[str]:
+    """Evaluate a compiled pattern; raises PolicyError on timed evaluation failures."""
+    from .policy import PolicyError
+    from .safe_regex import timed_findall
+
+    if hasattr(pat, "findall") and pat.__class__.__module__.startswith("re2"):
+        try:
+            return list(pat.findall(text))[:100]
+        except Exception as ex:  # noqa: BLE001
+            raise PolicyError(f"pattern evaluation failed: {ex}") from ex
+    return timed_findall(pat, text)
+
+
 def make_pattern_detector(pattern: str) -> Callable[[str], list[str]]:
     """Compile admin-supplied pattern with ReDoS guard (see dlp.safe_regex)."""
     import logging
 
     from .policy import PolicyError
     from .re2_regex import compile_pattern
-    from .safe_regex import timed_findall
 
     log = logging.getLogger("dlp.detectors")
     pat = compile_pattern(pattern)
 
     def _detect(text: str) -> list[str]:
         try:
-            if hasattr(pat, "findall") and pat.__class__.__module__.startswith("re2"):
-                return list(pat.findall(text))[:100]
-            return timed_findall(pat, text)
-        except (PolicyError, Exception) as e:  # noqa: BLE001 — never 500 the ingest path
-            if "timed out" in str(e).lower() or isinstance(e, PolicyError):
+            return _regex_findall(pat, text, pattern)
+        except PolicyError as e:
+            log.warning(
+                "custom regex evaluation failed closed",
+                extra={"pattern": pattern[:80], "error": str(e), "regex_timeout": True},
+            )
+            return [_REGEX_TIMEOUT_HIT]
+        except Exception as e:  # noqa: BLE001 — never 500 the ingest path
+            if "timed out" in str(e).lower():
                 log.warning(
                     "custom regex evaluation failed closed",
                     extra={"pattern": pattern[:80], "error": str(e), "regex_timeout": True},

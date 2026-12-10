@@ -13,7 +13,7 @@ import yaml
 pw = pytest.importorskip("playwright.sync_api")
 CHROME = os.environ.get("DLP_E2E_CHROME") or shutil.which("google-chrome") or shutil.which("chromium")
 ROOT = Path(__file__).resolve().parents[1]
-ART = Path("/opt/cursor/artifacts")
+ART = Path(os.environ.get("DLP_BRAND_SCREENSHOT_DIR", "/tmp/dlp-brand-screens"))
 pytestmark = pytest.mark.skipif(not CHROME, reason="no Chrome/Chromium for browser tests")
 
 

@@ -31,9 +31,18 @@ def _key_cert():
     return key, pem
 
 
-def build_signed_response(username: str = "analyst@test", role: str = "analyst") -> tuple[str, str]:
+def build_signed_response(
+    username: str = "analyst@test",
+    role: str = "analyst",
+    *,
+    entity_id: str = "dlp-console",
+    not_before: datetime | None = None,
+    not_on_or_after: datetime | None = None,
+) -> tuple[str, str]:
   key, cert_pem = _key_cert()
   now = datetime.now(timezone.utc)
+  nb = not_before if not_before is not None else now - timedelta(minutes=1)
+  noa = not_on_or_after if not_on_or_after is not None else now + timedelta(minutes=5)
   ns = {
       "saml": "urn:oasis:names:tc:SAML:2.0:assertion",
       "samlp": "urn:oasis:names:tc:SAML:2.0:protocol",
@@ -58,6 +67,21 @@ def build_signed_response(username: str = "analyst@test", role: str = "analyst")
   etree.SubElement(assertion, "{urn:oasis:names:tc:SAML:2.0:assertion}Issuer").text = IDP
   subj = etree.SubElement(assertion, "{urn:oasis:names:tc:SAML:2.0:assertion}Subject")
   etree.SubElement(subj, "{urn:oasis:names:tc:SAML:2.0:assertion}NameID").text = username
+  conf = etree.SubElement(subj, "{urn:oasis:names:tc:SAML:2.0:assertion}SubjectConfirmation", Method="urn:oasis:names:tc:SAML:2.0:cm:bearer")
+  etree.SubElement(
+      conf,
+      "{urn:oasis:names:tc:SAML:2.0:assertion}SubjectConfirmationData",
+      Recipient=ACS,
+      NotOnOrAfter=noa.isoformat(),
+  )
+  conditions = etree.SubElement(
+      assertion,
+      "{urn:oasis:names:tc:SAML:2.0:assertion}Conditions",
+      NotBefore=nb.isoformat(),
+      NotOnOrAfter=noa.isoformat(),
+  )
+  aud_el = etree.SubElement(conditions, "{urn:oasis:names:tc:SAML:2.0:assertion}AudienceRestriction")
+  etree.SubElement(aud_el, "{urn:oasis:names:tc:SAML:2.0:assertion}Audience").text = entity_id
   stmt = etree.SubElement(assertion, "{urn:oasis:names:tc:SAML:2.0:assertion}AttributeStatement")
   attr = etree.SubElement(stmt, "{urn:oasis:names:tc:SAML:2.0:assertion}Attribute", Name="roles")
   etree.SubElement(attr, "{urn:oasis:names:tc:SAML:2.0:assertion}AttributeValue").text = role

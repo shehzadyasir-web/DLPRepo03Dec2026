@@ -56,7 +56,7 @@ func preprocessImageVariants(data []byte) ([][]byte, error) {
 		}
 	}
 	appendPNG(im)
-	up := upscaleMinEdge(im, 1200)
+	up := upscaleMinEdge(im, 2000)
 	if up != im {
 		appendPNG(up)
 	}
@@ -67,6 +67,7 @@ func preprocessImageVariants(data []byte) ([][]byte, error) {
 	appendPNG(toGray(skewed))
 	appendPNG(threshold(skewed, 140))
 	appendPNG(threshold(blur3x3(toGray(skewed)), 140))
+	appendPNG(threshold(median3x3(toGray(skewed)), 135))
 	appendPNG(invert(toGray(skewed)))
 	if len(out) == 0 {
 		return [][]byte{data}, nil
@@ -95,20 +96,32 @@ func upscaleMinEdge(im image.Image, min int) image.Image {
 	return resizeNearest(im, nw, nh)
 }
 
-func deskewEstimate(im image.Image) image.Image {
+func deskewAngle(im image.Image) float64 {
+	g := toGray(im)
 	bestAngle, bestVar := 0.0, -1.0
-	for angle := -15; angle <= 15; angle += 3 {
-		rot := rotateNearest(im, float64(angle))
-		g := toGray(rot)
-		varSum := projectionVariance(g)
+	for angle := -20.0; angle <= 20.0; angle += 1.0 {
+		rotG := toGray(rotateNearest(g, angle))
+		varSum := projectionVariance(rotG)
 		if varSum > bestVar {
-			bestVar, bestAngle = varSum, float64(angle)
+			bestVar, bestAngle = varSum, angle
 		}
 	}
-	if math.Abs(bestAngle) < 3 {
+	for angle := bestAngle - 2.0; angle <= bestAngle+2.0; angle += 0.25 {
+		rotG := toGray(rotateNearest(g, angle))
+		varSum := projectionVariance(rotG)
+		if varSum > bestVar {
+			bestVar, bestAngle = varSum, angle
+		}
+	}
+	return bestAngle
+}
+
+func deskewEstimate(im image.Image) image.Image {
+	bestAngle := deskewAngle(im)
+	if math.Abs(bestAngle) < 0.25 {
 		return im
 	}
-	return rotateNearest(im, bestAngle)
+	return rotateNearest(im, -bestAngle)
 }
 
 func projectionVariance(gray *image.Gray) float64 {
@@ -192,6 +205,34 @@ func blur3x3(g *image.Gray) *image.Gray {
 	return out
 }
 
+func median3x3(g *image.Gray) *image.Gray {
+	b := g.Bounds()
+	out := image.NewGray(b)
+	vals := make([]uint8, 9)
+	for y := b.Min.Y + 1; y < b.Max.Y-1; y++ {
+		for x := b.Min.X + 1; x < b.Max.X-1; x++ {
+			i := 0
+			for dy := -1; dy <= 1; dy++ {
+				for dx := -1; dx <= 1; dx++ {
+					vals[i] = g.GrayAt(x+dx, y+dy).Y
+					i++
+				}
+			}
+			for i := 1; i < len(vals); i++ {
+				v := vals[i]
+				j := i - 1
+				for j >= 0 && vals[j] > v {
+					vals[j+1] = vals[j]
+					j--
+				}
+				vals[j+1] = v
+			}
+			out.SetGray(x, y, color.Gray{Y: vals[4]})
+		}
+	}
+	return out
+}
+
 func resizeNearest(src image.Image, w, h int) image.Image {
 	sb := src.Bounds()
 	dst := image.NewRGBA(image.Rect(0, 0, w, h))
@@ -238,10 +279,69 @@ func rotateNearest(src image.Image, deg float64) image.Image {
 	return dst
 }
 
+func ocrPickScore(text string) float64 {
+	if len(detectCreditCard(text)) > 0 || len(detectMyKad(text)) > 0 {
+		return 10000 + float64(len(strings.TrimSpace(text)))
+	}
+	compact := strings.Map(func(r rune) rune {
+		if r == ' ' || r == '\n' || r == '\t' {
+			return -1
+		}
+		return r
+	}, text)
+	if compact == "" {
+		return 0
+	}
+	score := float64(len(compact))
+	if strings.Contains(compact, "4111") {
+		score += 400
+	}
+	digits := 0
+	for _, r := range compact {
+		if r >= '0' && r <= '9' {
+			digits++
+		}
+	}
+	if digits > 32 {
+		digits = 32
+	}
+	score += float64(digits) * 8
+	if digits >= 13 {
+		score += 120
+	}
+	return score
+}
+
+func rotationSweepOCR(im image.Image) string {
+	up := upscaleMinEdge(im, 2000)
+	deadline := time.Now().Add(12 * time.Second)
+	best := ""
+	bestScore := 0.0
+	for ang := -15; ang <= 15; ang++ {
+		if time.Now().After(deadline) {
+			break
+		}
+		cand := rotateNearest(up, float64(ang))
+		buf := &bytes.Buffer{}
+		if err := png.Encode(buf, cand); err != nil || buf.Len() == 0 {
+			continue
+		}
+		txt, err := tesseractOnce(buf.Bytes(), 7)
+		if err != nil {
+			continue
+		}
+		if sc := ocrPickScore(txt); sc > bestScore {
+			bestScore, best = sc, txt
+		}
+	}
+	return best
+}
+
 func runTesseractVariants(variants [][]byte) (string, string) {
-	psms := []int{6, 7, 11}
+	psms := []int{7, 6, 4, 11}
 	deadline := time.Now().Add(time.Duration(ocrVariantBudgetMs) * time.Millisecond)
 	best := ""
+	bestScore := 0.0
 	for _, blob := range variants {
 		for _, psm := range psms {
 			if time.Now().After(deadline) {
@@ -251,8 +351,8 @@ func runTesseractVariants(variants [][]byte) (string, string) {
 			if err != nil {
 				continue
 			}
-			if len(strings.TrimSpace(txt)) > len(strings.TrimSpace(best)) {
-				best = txt
+			if sc := ocrPickScore(txt); sc > bestScore {
+				bestScore, best = sc, txt
 			}
 		}
 	}
