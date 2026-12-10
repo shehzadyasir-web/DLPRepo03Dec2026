@@ -7,7 +7,7 @@ import os
 import time
 from typing import Iterable
 
-OCR_VARIANT_BUDGET_S = float(os.environ.get("DLP_OCR_VARIANT_BUDGET_S", "32"))
+OCR_VARIANT_BUDGET_S = float(os.environ.get("DLP_OCR_VARIANT_BUDGET_S", "20"))
 
 try:
     from PIL import Image, ImageEnhance, ImageFilter, ImageOps
@@ -53,7 +53,7 @@ def _deskew(im: "Image.Image") -> "Image.Image":
     gray = ImageOps.grayscale(im)
     best_angle = _deskew_angle(gray)
     if abs(best_angle) >= 0.25:
-        return im.rotate(-best_angle, expand=True, fillcolor=(255, 255, 255), resample=Image.Resampling.BICUBIC)
+        return im.rotate(best_angle, expand=True, fillcolor=(255, 255, 255), resample=Image.Resampling.BICUBIC)
     return im
 
 
@@ -73,7 +73,7 @@ def _variants(im: "Image.Image") -> Iterable[tuple[str, "Image.Image"]]:
     skewed = up
     if abs(est) >= 0.25:
         for d, tag in ((0, "deskew"), (-0.5, "deskew_m05"), (0.5, "deskew_p05"), (-1, "deskew_m1"), (1, "deskew_p1")):
-            cand = up.rotate(-(est + d), expand=True, fillcolor=(255, 255, 255), resample=Image.Resampling.BICUBIC)
+            cand = up.rotate(est + d, expand=True, fillcolor=(255, 255, 255), resample=Image.Resampling.BICUBIC)
             if d == 0:
                 skewed = cand
             yield tag, cand
@@ -135,11 +135,12 @@ def _ocr_pick_score(text: str) -> float:
     return score
 
 
-def _sweep_tilt_ocr(
+def _refine_tilt_ocr(
     data: bytes,
     run_tesseract,
     deadline: float,
 ) -> tuple[str | None, str, float]:
+    """At most three Tesseract passes on projection-estimated deskew angles (no full sweep)."""
     if Image is None or time.monotonic() >= deadline:
         return None, "", 0.0
     try:
@@ -147,26 +148,29 @@ def _sweep_tilt_ocr(
             im = im.convert("RGB")
     except Exception:  # noqa: BLE001
         return None, "", 0.0
-    up = im
     if max(im.size) < 2000:
         scale = 2000 / max(im.size)
         up = im.resize((int(im.width * scale), int(im.height * scale)), Image.Resampling.LANCZOS)
+    else:
+        up = im
     est = _deskew_angle(ImageOps.grayscale(up))
     if abs(est) < 3:
         return None, "", 0.0
     best_text, best_method, best_score = "", "", 0.0
-    for ang in range(-15, 16):
+    for d in (-1.0, 0.0, 1.0):
         if time.monotonic() >= deadline:
             break
+        ang = est + d
         cand = up.rotate(ang, expand=True, fillcolor=(255, 255, 255), resample=Image.Resampling.BICUBIC)
         buf = io.BytesIO()
         cand.save(buf, format="PNG")
-        text = run_tesseract(buf.getvalue(), 7)
-        if not text:
-            continue
-        sc = _ocr_pick_score(text)
-        if sc > best_score:
-            best_score, best_text, best_method = sc, text, f"ocr:sweep:{ang}:psm7"
+        for psm in (7, 6):
+            text = run_tesseract(buf.getvalue(), psm)
+            if not text:
+                continue
+            sc = _ocr_pick_score(text)
+            if sc > best_score:
+                best_score, best_text, best_method = sc, text, f"ocr:refine:{ang:.1f}:psm{psm}"
     return (best_text or None), best_method, best_score
 
 
@@ -179,9 +183,7 @@ def run_tesseract_variants(
     """Try multiple PSM modes on preprocessed variants within a wall-clock budget."""
     budget = budget_s if budget_s is not None else OCR_VARIANT_BUDGET_S
     deadline = time.monotonic() + budget
-    sweep_deadline = time.monotonic() + min(budget * 0.45, 12.0)
-    sweep_text, sweep_method, sweep_score = _sweep_tilt_ocr(data, run_tesseract, sweep_deadline)
-    psms = (7, 6, 4, 11, 3)
+    psms = (7, 6)
     label_order = {
         "deskew": 0,
         "deskew_m05": 0,
@@ -199,7 +201,7 @@ def run_tesseract_variants(
         "raw": 9,
     }
     blobs = sorted(preprocess_png(data), key=lambda x: label_order.get(x[0], 50))
-    best_text, best_method, best_score = sweep_text or "", sweep_method, sweep_score
+    best_text, best_method, best_score = "", "", 0.0
     for label, blob in blobs:
         if time.monotonic() > deadline:
             break
@@ -212,6 +214,8 @@ def run_tesseract_variants(
             sc = _ocr_pick_score(text)
             if sc > best_score:
                 best_score, best_text, best_method = sc, text, f"ocr:{label}:psm{psm}"
+            if sc >= 5000.0:
+                return best_text, best_method
     if best_text.strip():
         return best_text, best_method
     return None, ""

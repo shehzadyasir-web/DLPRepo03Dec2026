@@ -38,11 +38,29 @@ def _branch_overlap(a: str, b: str) -> bool:
     return len(short) == 1 and suffix and all(c == short[0] for c in suffix)
 
 
+_DIGITS = frozenset("0123456789")
+_WS = frozenset(" \t\n\r\f\v")
+_ALNUM = frozenset("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_")
+_WORD = _ALNUM
+
+
 def _expand_char_class(atom: str) -> set[str] | None:
     atom = atom.strip()
     if len(atom) == 1 and atom not in ".^$[]()+*?{|}":
         return {atom}
-    if atom in (r"\w", r"\d", r"\s", r"\S", r"."):
+    if atom == r"\d":
+        return set(_DIGITS)
+    if atom == r"\D":
+        return None  # overlaps any digit class
+    if atom == r"\w":
+        return set(_WORD)
+    if atom == r"\W":
+        return None
+    if atom == r"\s":
+        return set(_WS)
+    if atom == r"\S":
+        return None  # overlaps \s and most literals
+    if atom == ".":
         return None
     if atom.startswith("[") and atom.endswith("]"):
         inner = atom[1:-1]
@@ -92,6 +110,12 @@ def _char_class_atom_overlap(a: str, b: str) -> bool:
     sa, sb = _expand_char_class(a), _expand_char_class(b)
     if sa is not None and sb is not None and sa & sb:
         return True
+    if sa is None and sb is not None and a in (r"\D", r"\S", r"\W", r"."):
+        if b in (r"\d", r"\w", r"\s") or (b.startswith("[") and b.endswith("]")):
+            return True
+    if sb is None and sa is not None and b in (r"\D", r"\S", r"\W", r"."):
+        if a in (r"\d", r"\w", r"\s") or (a.startswith("[") and a.endswith("]")):
+            return True
     return _branch_overlap(a, b)
 
 

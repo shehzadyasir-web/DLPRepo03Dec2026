@@ -5,42 +5,64 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 PG_PORT="${DLP_CI_PG_PORT:-55432}"
-export DLP_DATABASE_URL="${DLP_DATABASE_URL:-postgresql://dlp:dlp-ci-pass@127.0.0.1:${PG_PORT}/dlp_test}"
+export DLP_PG_ADMIN_URL="${DLP_PG_ADMIN_URL:-postgresql://dlp:dlp-dev-pass@127.0.0.1:${PG_PORT}/postgres}"
+export DLP_DATABASE_URL="${DLP_DATABASE_URL:-postgresql://dlp:dlp-dev-pass@127.0.0.1:${PG_PORT}/dlp_prod_ci}"
+python3 <<PY
+import os
+import psycopg
+name = os.environ["DLP_DATABASE_URL"].rsplit("/", 1)[-1]
+admin = os.environ["DLP_PG_ADMIN_URL"]
+with psycopg.connect(admin, autocommit=True) as c:
+    row = c.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone()
+    if not row:
+        c.execute(f'CREATE DATABASE "{name}"')
+PY
 export DLP_ENV="${DLP_ENV:-production}"
 export DLP_DEV_MODE="${DLP_DEV_MODE:-0}"
 export DLP_PYTEST_STATIC_TOKENS="${DLP_PYTEST_STATIC_TOKENS:-0}"
-export DLP_LOCAL_ACCOUNTS="${DLP_LOCAL_ACCOUNTS:-0}"
+export DLP_LOCAL_ACCOUNTS="${DLP_LOCAL_ACCOUNTS:-1}"
 export DLP_EVIDENCE_KEYS="${DLP_EVIDENCE_KEYS:-$(python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')}"
 export DLP_OCR="${DLP_OCR:-1}"
 export WEB_CONCURRENCY="${WEB_CONCURRENCY:-4}"
-export DLP_HOST=127.0.0.1
-export DLP_PORT=8080
+export DLP_HOST="${DLP_HOST:-127.0.0.1}"
+export DLP_PORT="${DLP_PORT:-18080}"
+# Release console / dlpd ports if a stale process is still bound (common during local pytest).
+fuser -k "${DLP_PORT}/tcp" 2>/dev/null || true
+fuser -k 8081/tcp 2>/dev/null || true
+sleep 1
 DATA_DIR="${DLP_DATA_DIR:-/tmp/dlp-prod-ci-$$}"
 mkdir -p "$DATA_DIR"
 export DLP_DATA_DIR="$DATA_DIR"
 export DLP_USERS_FILE="$DATA_DIR/users.yaml"
-eval "$(python3 <<'PY'
+export DLP_SAML_ACS_URL="http://${DLP_HOST}:${DLP_PORT}/api/auth/saml/acs"
+
+python3 <<'PY' >"$DATA_DIR/saml-env.sh"
 import os
 from pathlib import Path
 import yaml
 from dlp.rbac import token_hash
-from tests.fixtures.saml_signed import ACS, IDP, build_signed_response
+from tests.fixtures.saml_signed import IDP, build_signed_response
 
+data = Path(os.environ["DLP_DATA_DIR"])
 p = Path(os.environ["DLP_USERS_FILE"])
 p.write_text(yaml.safe_dump({"users": {
     "svc": {"roles": ["ingest_service"], "token_sha256": token_hash("load-svc-token")},
 }}))
-_, pem = build_signed_response()
+# One keypair for both IdP cert file and ACS body.
+acs = os.environ["DLP_SAML_ACS_URL"]
+b64, pem = build_signed_response("load-analyst@acme.example", "analyst", acs_url=acs)
+(data / "idp-ci.pem").write_text(pem)
+(data / "saml-response.b64").write_text(b64)
 print(f'export DLP_SAML_IDP_ENTITY_ID="{IDP}"')
 print(f'export DLP_SAML_IDP_SSO_URL="https://idp.ci.test/sso"')
-print(f'export DLP_SAML_ACS_URL="{ACS}"')
 print(f'export DLP_SAML_ENTITY_ID="dlp-console"')
 print(f'export DLP_SAML_ROLE_MAP=\'{{"analyst": ["analyst"], "admin": ["admin"]}}\'')
-pem_path = Path(os.environ["DLP_DATA_DIR"]) / "idp-ci.pem"
-pem_path.write_text(pem)
-print(f'export DLP_SAML_IDP_CERT_FILE="{pem_path}"')
+print(f'export DLP_SAML_IDP_CERT_FILE="{data / "idp-ci.pem"}"')
+print(f'export DLP_CI_SAML_RESPONSE_FILE="{data / "saml-response.b64"}"')
 PY
-)"
+# shellcheck source=/dev/null
+source "$DATA_DIR/saml-env.sh"
+
 export DLP_LOAD_TOKEN=load-svc-token
 
 chmod +x scripts/mixed_load_benchmark.py scripts/write_performance_md.py
@@ -70,19 +92,19 @@ cleanup() {
 trap cleanup EXIT
 
 export DLP_LOAD_HUMAN_TOKEN="$(python3 <<'PY'
+import json
 import os
 import urllib.parse
 import urllib.request
-from tests.fixtures.saml_signed import build_signed_response
+from pathlib import Path
 from dlp.saml_auth import clear_saml_replay_cache
 
 clear_saml_replay_cache()
-b64, _ = build_signed_response("load-analyst@acme.example", "analyst")
+b64 = Path(os.environ["DLP_CI_SAML_RESPONSE_FILE"]).read_text().strip()
 base = f"http://{os.environ['DLP_HOST']}:{os.environ['DLP_PORT']}"
 body = urllib.parse.urlencode({"SAMLResponse": b64}).encode()
 req = urllib.request.Request(base + "/api/auth/saml/acs", data=body, method="POST")
 with urllib.request.urlopen(req, timeout=30) as r:
-    import json
     print(json.load(r)["token"])
 PY
 )"
@@ -141,5 +163,6 @@ python3 scripts/write_performance_md.py \
   --gunicorn-workers "$WEB_CONCURRENCY" --database-url "$DLP_DATABASE_URL" \
   --pg-restarted "${PG_RESTARTED:-skipped}"
 echo "PG_RESTARTED=${PG_RESTARTED:-skipped}"
+echo "SAML_ACS_TOKEN_LEN=${#DLP_LOAD_HUMAN_TOKEN}"
 
 exit "$STEADY_RC"

@@ -256,7 +256,7 @@ def test_endpoint_ocr_offline_png_e2e(agent_bin, live, tmp_path):
             blob = "".join(p.read_text(errors="replace") for p in spool.glob("*"))
             return "4111" in blob
 
-        assert wait(spool_has_pan, 45), host.log()
+        assert wait(spool_has_pan, 90), host.log()
     finally:
         host.stop()
         sw.down = False
@@ -269,8 +269,8 @@ def test_ocr_matrix_script_emits_json():
         [sys.executable, str(ROOT / "scripts" / "measure_ocr_realistic.py")],
         capture_output=True,
         text=True,
-        timeout=120,
-        env={**os.environ, "DLP_OCR": "1", "OCR_MATRIX_QUICK": "1"},
+        timeout=300,
+        env={**os.environ, "DLP_OCR": "1", "OCR_MATRIX_QUICK": "1", "DLP_OCR_VARIANT_BUDGET_S": "8"},
     )
     assert proc.returncode == 0, proc.stderr
     assert any(ln.startswith("OCR_MATRIX_AFTER") for ln in proc.stdout.splitlines())

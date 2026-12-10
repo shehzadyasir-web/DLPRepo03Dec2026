@@ -48,6 +48,8 @@ func preprocessImageVariants(data []byte) ([][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	up := upscaleMinEdge(im, 2000)
+	est := deskewAngle(up)
 	var out [][]byte
 	appendPNG := func(img image.Image) {
 		buf := &bytes.Buffer{}
@@ -55,37 +57,36 @@ func preprocessImageVariants(data []byte) ([][]byte, error) {
 			out = append(out, buf.Bytes())
 		}
 	}
-	appendPNG(im)
-	up := upscaleMinEdge(im, 2000)
-	if up != im {
+	base := up
+	if math.Abs(est) >= 0.25 {
+		base = rotateBilinear(up, est)
+		appendPNG(base)
+		if math.Abs(est) < 3 {
+			for _, d := range []float64{-0.5, 0.5} {
+				appendPNG(rotateBilinear(up, est+d))
+			}
+		}
+	} else {
 		appendPNG(up)
 	}
-	skewed := deskewEstimate(up)
-	if skewed != up {
-		appendPNG(skewed)
-	}
-	appendPNG(toGray(skewed))
-	appendPNG(threshold(skewed, 140))
-	appendPNG(threshold(blur3x3(toGray(skewed)), 140))
-	appendPNG(threshold(median3x3(toGray(skewed)), 135))
-	appendPNG(invert(toGray(skewed)))
+	appendPNG(toGray(base))
 	if len(out) == 0 {
 		return [][]byte{data}, nil
 	}
 	return out, nil
 }
 
-func upscaleMinEdge(im image.Image, min int) image.Image {
+func upscaleMinEdge(im image.Image, targetLong int) image.Image {
 	b := im.Bounds()
 	w, h := b.Dx(), b.Dy()
 	m := w
-	if h < m {
+	if h > m {
 		m = h
 	}
-	if m >= min {
+	if m >= targetLong {
 		return im
 	}
-	scale := float64(min) / float64(m)
+	scale := float64(targetLong) / float64(m)
 	nw, nh := int(float64(w)*scale), int(float64(h)*scale)
 	if nw < 1 {
 		nw = 1
@@ -97,18 +98,16 @@ func upscaleMinEdge(im image.Image, min int) image.Image {
 }
 
 func deskewAngle(im image.Image) float64 {
-	g := toGray(im)
+	g := downscaleGrayForDeskew(toGray(im), 640)
 	bestAngle, bestVar := 0.0, -1.0
 	for angle := -20.0; angle <= 20.0; angle += 1.0 {
-		rotG := toGray(rotateNearest(g, angle))
-		varSum := projectionVariance(rotG)
+		varSum := projectionVariance(rotateGrayNearest(g, angle))
 		if varSum > bestVar {
 			bestVar, bestAngle = varSum, angle
 		}
 	}
 	for angle := bestAngle - 2.0; angle <= bestAngle+2.0; angle += 0.25 {
-		rotG := toGray(rotateNearest(g, angle))
-		varSum := projectionVariance(rotG)
+		varSum := projectionVariance(rotateGrayNearest(g, angle))
 		if varSum > bestVar {
 			bestVar, bestAngle = varSum, angle
 		}
@@ -116,12 +115,21 @@ func deskewAngle(im image.Image) float64 {
 	return bestAngle
 }
 
-func deskewEstimate(im image.Image) image.Image {
-	bestAngle := deskewAngle(im)
-	if math.Abs(bestAngle) < 0.25 {
-		return im
+func downscaleGrayForDeskew(g *image.Gray, maxW int) *image.Gray {
+	b := g.Bounds()
+	if b.Dx() <= maxW {
+		return g
 	}
-	return rotateNearest(im, -bestAngle)
+	nw := maxW
+	nh := b.Dy() * maxW / b.Dx()
+	if nh < 1 {
+		nh = 1
+	}
+	return toGray(resizeNearest(g, nw, nh))
+}
+
+func rotateGrayNearest(g *image.Gray, deg float64) *image.Gray {
+	return toGray(rotateNearest(g, deg))
 }
 
 func projectionVariance(gray *image.Gray) float64 {
@@ -248,6 +256,66 @@ func resizeNearest(src image.Image, w, h int) image.Image {
 	return dst
 }
 
+func sampleBilinear(src image.Image, x, y float64, maxX, maxY int) color.Color {
+	if x < 0 || y < 0 || x >= float64(maxX-1) || y >= float64(maxY-1) {
+		return image.White
+	}
+	x0, y0 := int(x), int(y)
+	x1, y1 := x0+1, y0+1
+	dx, dy := x-float64(x0), y-float64(y0)
+	c00 := src.At(x0, y0)
+	c10 := src.At(x1, y0)
+	c01 := src.At(x0, y1)
+	c11 := src.At(x1, y1)
+	var r, g, b, a uint32
+	for i, wt := range []float64{(1-dx)*(1-dy), dx * (1 - dy), (1-dx)*dy, dx*dy} {
+		var c color.Color
+		switch i {
+		case 0:
+			c = c00
+		case 1:
+			c = c10
+		case 2:
+			c = c01
+		default:
+			c = c11
+		}
+		cr, cg, cb, ca := c.RGBA()
+		r += uint32(float64(cr) * wt)
+		g += uint32(float64(cg) * wt)
+		b += uint32(float64(cb) * wt)
+		a += uint32(float64(ca) * wt)
+	}
+	return color.RGBA64{R: uint16(r), G: uint16(g), B: uint16(b), A: uint16(a)}
+}
+
+func rotateBilinear(src image.Image, deg float64) image.Image {
+	rad := deg * math.Pi / 180
+	sb := src.Bounds()
+	w, h := sb.Dx(), sb.Dy()
+	cx, cy := float64(w)/2, float64(h)/2
+	nw := int(math.Ceil(float64(w)*math.Abs(math.Cos(rad)) + float64(h)*math.Abs(math.Sin(rad))))
+	nh := int(math.Ceil(float64(w)*math.Abs(math.Sin(rad)) + float64(h)*math.Abs(math.Cos(rad))))
+	if nw < 1 {
+		nw = 1
+	}
+	if nh < 1 {
+		nh = 1
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, nw, nh))
+	ncx, ncy := float64(nw)/2, float64(nh)/2
+	sin, cos := math.Sin(rad), math.Cos(rad)
+	for y := 0; y < nh; y++ {
+		for x := 0; x < nw; x++ {
+			dx, dy := float64(x)-ncx, float64(y)-ncy
+			fx := float64(sb.Min.X) + cx + dx*cos + dy*sin
+			fy := float64(sb.Min.Y) + cy + -dx*sin + dy*cos
+			dst.Set(x, y, sampleBilinear(src, fx, fy, sb.Max.X, sb.Max.Y))
+		}
+	}
+	return dst
+}
+
 func rotateNearest(src image.Image, deg float64) image.Image {
 	rad := deg * math.Pi / 180
 	sb := src.Bounds()
@@ -312,34 +380,12 @@ func ocrPickScore(text string) float64 {
 	return score
 }
 
-func rotationSweepOCR(im image.Image) string {
-	up := upscaleMinEdge(im, 2000)
-	deadline := time.Now().Add(12 * time.Second)
-	best := ""
-	bestScore := 0.0
-	for ang := -15; ang <= 15; ang++ {
-		if time.Now().After(deadline) {
-			break
-		}
-		cand := rotateNearest(up, float64(ang))
-		buf := &bytes.Buffer{}
-		if err := png.Encode(buf, cand); err != nil || buf.Len() == 0 {
-			continue
-		}
-		txt, err := tesseractOnce(buf.Bytes(), 7)
-		if err != nil {
-			continue
-		}
-		if sc := ocrPickScore(txt); sc > bestScore {
-			bestScore, best = sc, txt
-		}
-	}
-	return best
+func runTesseractVariants(variants [][]byte) (string, string) {
+	return runTesseractVariantsUntil(variants, time.Now().Add(time.Duration(ocrVariantBudgetMs)*time.Millisecond))
 }
 
-func runTesseractVariants(variants [][]byte) (string, string) {
-	psms := []int{7, 6, 4, 11}
-	deadline := time.Now().Add(time.Duration(ocrVariantBudgetMs) * time.Millisecond)
+func runTesseractVariantsUntil(variants [][]byte, deadline time.Time) (string, string) {
+	psms := []int{7, 6}
 	best := ""
 	bestScore := 0.0
 	for _, blob := range variants {
@@ -353,6 +399,9 @@ func runTesseractVariants(variants [][]byte) (string, string) {
 			}
 			if sc := ocrPickScore(txt); sc > bestScore {
 				bestScore, best = sc, txt
+			}
+			if len(detectCreditCard(txt)) > 0 {
+				return txt, "ok"
 			}
 		}
 	}

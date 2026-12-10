@@ -23,6 +23,8 @@ def test_redos_optional_alternation_quantifier_rejected():
         custom_rules.validate_pattern(r"(a|a?)+$")
     with pytest.raises(PolicyError, match="alternation|unsafe"):
         custom_rules.validate_pattern(r"(\w|\d)*$")
+    with pytest.raises(PolicyError, match="alternation|unsafe"):
+        custom_rules.validate_pattern(r"([a-z0-9]|\d)*$")
 
 
 def test_redos_probe_does_not_block_healthz_thread(app, client):

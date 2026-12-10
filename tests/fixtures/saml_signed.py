@@ -36,10 +36,12 @@ def build_signed_response(
     role: str = "analyst",
     *,
     entity_id: str = "dlp-console",
+    acs_url: str | None = None,
     not_before: datetime | None = None,
     not_on_or_after: datetime | None = None,
 ) -> tuple[str, str]:
   key, cert_pem = _key_cert()
+  dest = acs_url or ACS
   now = datetime.now(timezone.utc)
   nb = not_before if not_before is not None else now - timedelta(minutes=1)
   noa = not_on_or_after if not_on_or_after is not None else now + timedelta(minutes=5)
@@ -53,7 +55,7 @@ def build_signed_response(
       ID="_resp1",
       Version="2.0",
       IssueInstant=now.isoformat(),
-      Destination=ACS,
+      Destination=dest,
   )
   issuer = etree.SubElement(root, "{urn:oasis:names:tc:SAML:2.0:assertion}Issuer")
   issuer.text = IDP
@@ -71,7 +73,7 @@ def build_signed_response(
   etree.SubElement(
       conf,
       "{urn:oasis:names:tc:SAML:2.0:assertion}SubjectConfirmationData",
-      Recipient=ACS,
+      Recipient=dest,
       NotOnOrAfter=noa.isoformat(),
   )
   conditions = etree.SubElement(

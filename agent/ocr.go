@@ -2,8 +2,8 @@ package main
 
 import (
 	"bytes"
-	"image"
 	"os"
+	"time"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -15,8 +15,9 @@ const (
 	ocrMaxInputBytes   = 5 << 20
 	ocrMaxPixels       = 24_000_000 // decompression bomb guard (~6000×4000)
 	ocrMaxDimension    = 12_000
-	ocrWorkerTimeout   = 25 // seconds wall clock per OCR invocation
-	ocrVariantBudgetMs = 8000
+	ocrWorkerTimeout   = 7 // seconds wall clock per OCR child invocation
+	ocrVariantBudgetMs = 7000
+	ocrImageDeadlineMs = 7000
 )
 
 var serverOnline atomic.Bool // updated on successful heartbeat / ingest
@@ -80,25 +81,14 @@ func ocrImageBytes(name string, data []byte) (string, string) {
 	if err := validateImagePayload(data); err != nil {
 		return "", "image not inspectable: " + err.Error()
 	}
+	deadline := time.Now().Add(time.Duration(ocrImageDeadlineMs) * time.Millisecond)
 	variants, err := preprocessImageVariants(data)
 	if err != nil {
 		return "", "image preprocessing failed: " + err.Error()
 	}
-	txt, detail := runTesseractVariants(variants)
+	txt, detail := runTesseractVariantsUntil(variants, deadline)
 	if txt == "" {
-		if im, _, err := image.Decode(bytes.NewReader(data)); err == nil {
-			if alt := rotationSweepOCR(im); alt != "" {
-				return alt, ""
-			}
-		}
 		return "", "OCR found no text (" + detail + ")"
-	}
-	if len(detectCreditCard(txt)) == 0 && len(detectMyKad(txt)) == 0 {
-		if im, _, err := image.Decode(bytes.NewReader(data)); err == nil {
-			if alt := rotationSweepOCR(im); alt != "" {
-				txt = alt
-			}
-		}
 	}
 	return txt, ""
 }
