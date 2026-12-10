@@ -94,7 +94,7 @@ Measured on DataWarden round 8 (`scripts/measure_ocr_realistic.py`, detector hit
 | dark_bg | 1.000 | 1.000 | 4 | 0 | 0 |
 | light_noise | 1.000 | 1.000 | 4 | 0 | 0 |
 
-Server per-image wall time (four sample classes, baseline condition, same budget): avg **8.0s**, max **15.0s** (measured Dec 2026 round 8).
+Server per-image wall time (four sample classes, baseline condition, same budget): avg **5.5s**, max **6.7s** (measured Dec 2026 independent retest of round 8).
 
 ## Endpoint agent OCR (measured, Linux CI / dev host)
 
@@ -106,6 +106,6 @@ Same synthetic conditions as **Realistic image OCR** above (`agent/ocr_test.go` 
 
 Per-condition logs: `TestAgentOCRRealisticMatrix` (`agent/ocr_test.go`).
 
-Latency (one 1000×200 PNG at 10° skew, projection deskew + variants + Tesseract child, 7s wall clock): **6844 ms/op** (Linux CI bench, 5 iterations, Dec 2026 round 8). OCR remains **off by default** (`endpoint.ocr` policy).
+Latency (one 1000×200 PNG at 10° skew, projection deskew + variants + Tesseract child, 7s wall clock): **1513 ms/op** (~1.5 s/op; Linux bench, Dec 2026 independent retest of round 8). OCR remains **off by default** (`endpoint.ocr` policy).
 
 Bundled `tesseract` + `eng`/`msa` tessdata size is recorded at install pack time (`AGENT_OCR_BUNDLE_BYTES` in `scripts/measure_agent_ocr.sh`; workspace stub is 0 until installer packs files).

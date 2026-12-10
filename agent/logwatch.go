@@ -99,7 +99,7 @@ func (w *logWatcher) scanFile(a *Agent, path string, integrity, scanContent bool
 	if st.IsDir() {
 		return
 	}
-	ino := fileInode(st)
+	ino := fileInode(path, st)
 	prev, ok := w.state[path]
 	cur := logWatchState{Offset: prev.Offset, Inode: ino, Size: st.Size(), MtimeNano: st.ModTime().UnixNano()}
 	if integrity && ok {
@@ -293,8 +293,8 @@ func tailGrowth(path string, st *logWatchState, budget int64) (lines []string, i
 	return lines, ioBytes, st.Offset, sc.Err()
 }
 
-func fileInode(st os.FileInfo) uint64 {
-	return fileInodePlatform(st)
+func fileInode(path string, st os.FileInfo) uint64 {
+	return fileInodePlatform(path, st)
 }
 
 func windowsLogClearEventIDs() []string {

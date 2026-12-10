@@ -63,34 +63,34 @@ type BundleIdentifier struct {
 }
 
 type Bundle struct {
-	V                     int                         `json:"v"`
-	Serial                int64                       `json:"serial"`
-	PolicyVersion         any                         `json:"policy_version"`
-	IssuedAt              string                      `json:"issued_at"`
-	ExpiresAt             string                      `json:"expires_at"`
-	AgentID               *string                     `json:"agent_id"`
-	DeviceGroup           *string                     `json:"device_group"`
-	EndpointMode          string                      `json:"endpoint_mode"`
-	FailureMode           string                      `json:"failure_mode"`
-	ApprovedDevices       []ApprovedDevice            `json:"approved_devices"`
-	InternalDomains       []string                    `json:"internal_domains"`
-	ApprovedDestinations  []string                    `json:"approved_destinations"`
-	SanctionedCloud       []string                    `json:"sanctioned_cloud"`
-	CDEDevicePatterns     []string                    `json:"cde_device_patterns"`
-	AIDomains             []string                    `json:"ai_domains"`
-	SanctionedAIDomains   []string                    `json:"sanctioned_ai_domains"`
-	InspectAllUploads          bool   `json:"browser_inspect_all_uploads"`
-	ClipboardImageOcrEnabled   bool   `json:"clipboard_image_ocr_enabled"`
-	EndpointOcrEnabled         bool   `json:"endpoint_ocr_enabled"`
-	LogMonitorEnabled          bool   `json:"log_monitor_enabled"`
-	LogIntegrityEnabled        bool   `json:"log_integrity_enabled"`
-	LogMonitorPaths            []string `json:"log_monitor_paths"`
-	LogMonitorExcludes         []string `json:"log_monitor_excludes"`
-	ScreenshotOnViolation bool                        `json:"screenshot_on_violation"`
-	ShadowCopyOnViolation bool                        `json:"shadow_copy_on_violation"`
-	ScreenshotMaxBytes    int64                       `json:"screenshot_max_bytes"`
-	Identifiers           map[string]BundleIdentifier `json:"identifiers"`
-	Rules                 []BundleRule                `json:"rules"`
+	V                        int                         `json:"v"`
+	Serial                   int64                       `json:"serial"`
+	PolicyVersion            any                         `json:"policy_version"`
+	IssuedAt                 string                      `json:"issued_at"`
+	ExpiresAt                string                      `json:"expires_at"`
+	AgentID                  *string                     `json:"agent_id"`
+	DeviceGroup              *string                     `json:"device_group"`
+	EndpointMode             string                      `json:"endpoint_mode"`
+	FailureMode              string                      `json:"failure_mode"`
+	ApprovedDevices          []ApprovedDevice            `json:"approved_devices"`
+	InternalDomains          []string                    `json:"internal_domains"`
+	ApprovedDestinations     []string                    `json:"approved_destinations"`
+	SanctionedCloud          []string                    `json:"sanctioned_cloud"`
+	CDEDevicePatterns        []string                    `json:"cde_device_patterns"`
+	AIDomains                []string                    `json:"ai_domains"`
+	SanctionedAIDomains      []string                    `json:"sanctioned_ai_domains"`
+	InspectAllUploads        bool                        `json:"browser_inspect_all_uploads"`
+	ClipboardImageOcrEnabled bool                        `json:"clipboard_image_ocr_enabled"`
+	EndpointOcrEnabled       bool                        `json:"endpoint_ocr_enabled"`
+	LogMonitorEnabled        bool                        `json:"log_monitor_enabled"`
+	LogIntegrityEnabled      bool                        `json:"log_integrity_enabled"`
+	LogMonitorPaths          []string                    `json:"log_monitor_paths"`
+	LogMonitorExcludes       []string                    `json:"log_monitor_excludes"`
+	ScreenshotOnViolation    bool                        `json:"screenshot_on_violation"`
+	ShadowCopyOnViolation    bool                        `json:"shadow_copy_on_violation"`
+	ScreenshotMaxBytes       int64                       `json:"screenshot_max_bytes"`
+	Identifiers              map[string]BundleIdentifier `json:"identifiers"`
+	Rules                    []BundleRule                `json:"rules"`
 
 	raw     string
 	compile sync.Once

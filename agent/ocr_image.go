@@ -268,7 +268,7 @@ func sampleBilinear(src image.Image, x, y float64, maxX, maxY int) color.Color {
 	c01 := src.At(x0, y1)
 	c11 := src.At(x1, y1)
 	var r, g, b, a uint32
-	for i, wt := range []float64{(1-dx)*(1-dy), dx * (1 - dy), (1-dx)*dy, dx*dy} {
+	for i, wt := range []float64{(1 - dx) * (1 - dy), dx * (1 - dy), (1 - dx) * dy, dx * dy} {
 		var c color.Color
 		switch i {
 		case 0:

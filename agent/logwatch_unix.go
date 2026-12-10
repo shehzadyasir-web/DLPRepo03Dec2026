@@ -7,7 +7,8 @@ import (
 	"syscall"
 )
 
-func fileInodePlatform(st os.FileInfo) uint64 {
+func fileInodePlatform(path string, st os.FileInfo) uint64 {
+	_ = path
 	if sys, ok := st.Sys().(*syscall.Stat_t); ok {
 		return uint64(sys.Ino)
 	}

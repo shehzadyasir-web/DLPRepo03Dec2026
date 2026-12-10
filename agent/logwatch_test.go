@@ -43,7 +43,7 @@ func TestLogIntegrityDetectsTruncation(t *testing.T) {
 	path := filepath.Join(dir, "w.log")
 	_ = os.WriteFile(path, []byte(stringsRepeat("x\n", 100)), 0o644)
 	w := newLogWatcher(dir)
-	w.state[path] = logWatchState{Offset: 50, Size: 200, Inode: fileInode(mustStat(t, path))}
+	w.state[path] = logWatchState{Offset: 50, Size: 200, Inode: fileInode(path, mustStat(t, path))}
 	a := &Agent{dir: dir, log: log.New(io.Discard, "", 0), tamper: nil, now: time.Now}
 	bundle := &Bundle{LogMonitorEnabled: true, LogIntegrityEnabled: true}
 	// shrink file

@@ -3,10 +3,10 @@ package main
 import (
 	"bytes"
 	"os"
-	"time"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"time"
 )
 
 // Endpoint OCR (item h): Tesseract in a confined child when server delegation is not used.

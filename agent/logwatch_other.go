@@ -4,4 +4,8 @@ package main
 
 import "os"
 
-func fileInodePlatform(st os.FileInfo) uint64 { return 0 }
+func fileInodePlatform(path string, st os.FileInfo) uint64 {
+	_ = path
+	_ = st
+	return 0
+}
