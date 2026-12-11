@@ -108,6 +108,7 @@ type Agent struct {
 	exePath        string
 	runMode        string // "console" or "installed-service"; empty if the process did not set it
 	logwatch       *logWatcher
+	mf             *minifilterRuntime
 
 	// test hooks
 	now        func() time.Time
@@ -143,6 +144,7 @@ func newAgent(dir string) (*Agent, error) {
 		}
 	}
 	initLogWatch(a)
+	a.mf = newMinifilterRuntime()
 	return a, nil
 }
 
@@ -176,6 +178,7 @@ func (a *Agent) Run() {
 		}
 	}
 	a.refreshUserSessionComponents()
+	a.startMinifilterWorker()
 	watchers := startPlatformWatchers(a)
 	defer func() {
 		for _, w := range watchers {
@@ -375,6 +378,7 @@ func (a *Agent) syncPolicy() {
 	}
 	a.log.Printf("policy bundle serial %d (policy v%v, mode %s, %d endpoint rules) installed", b.Serial, b.PolicyVersion,
 		b.EndpointMode, len(b.Rules))
+	a.pushMinifilterPolicy()
 }
 
 func (a *Agent) channelStatus() map[string]any {
@@ -384,11 +388,15 @@ func (a *Agent) channelStatus() map[string]any {
 	for _, d := range a.mounted {
 		n[d.kind()]++
 	}
-	return map[string]any{"removable_watched": n["file_copy"], "printing": a.cfg.MonitorPrint,
+	out := map[string]any{"removable_watched": n["file_copy"], "printing": a.cfg.MonitorPrint,
 		"browser_extension": a.cfg.BrowserExtension, "shares": a.cfg.MonitorShares, "cloud_sync": a.cfg.MonitorSync,
 		"native_host_last_seen": a.lastSeenLocked("nativehost"),
 		"user_helper_last_seen": a.lastSeenLocked("helper"),
 		"clipboard_last_seen":   a.lastSeenLocked("clipguard")}
+	if a.mf != nil {
+		out["usb_minifilter"] = a.mf.status()
+	}
+	return out
 }
 
 // lastSeenLocked: the newest of the inbox heartbeat (works under the Windows ACLs, where users cannot write

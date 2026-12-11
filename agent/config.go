@@ -16,29 +16,31 @@ import (
 // Config is written once by `dlp-agent install` into the protected data directory
 // (%ProgramData%\DLPAgent\config.json). The service token is stored encrypted with DPAPI (machine scope).
 type Config struct {
-	ClientCertPEM      string   `json:"client_cert_pem,omitempty"`
-	ClientKeyProtected string   `json:"client_key_protected,omitempty"`
-	AgentID            string   `json:"agent_id"`
-	ServerURL          string   `json:"server_url"`
-	TokenProtected     string   `json:"token_protected"`      // base64(DPAPI(token))
-	CAFile             string   `json:"ca_file,omitempty"`    // extra CA (PEM) for a private PKI
-	AuthorizedGroups   []string `json:"authorized_groups"`    // e.g. ACME\Domain Admins (display)
-	AuthorizedSIDs     []string `json:"authorized_sids"`      // resolved at install time, used in ACLs
-	UninstallPubKey    string   `json:"uninstall_public_key"` // Ed25519, base64url raw 32 bytes
-	EnforcementLocal   bool     `json:"enforcement_allowed"`  // local opt-in; server mode must also be enforce
-	MaxContentBytes    int64    `json:"max_content_bytes"`    // files larger than this: metadata + hash only
-	HeartbeatSeconds   int      `json:"heartbeat_seconds"`
-	SpoolMaxEvents     int      `json:"spool_max_events"`
-	InsecureSkipTLS    bool     `json:"insecure_skip_tls_verify,omitempty"` // dev only; refused for https in prod
-	Dev                bool     `json:"dev,omitempty"`
-	Enrolled           bool     `json:"enrolled"` // TokenProtected holds a per-device credential
-	DeviceGroup        string   `json:"device_group,omitempty"`
-	MonitorShares      bool     `json:"monitor_network_shares"` // mapped drives / UNC targets (opt-in)
-	MonitorSync        bool     `json:"monitor_cloud_sync"`     // OneDrive/Dropbox/Box/iCloud folders
-	MonitorPrint       bool     `json:"monitor_printing"`       // spooler job audit (metadata)
-	BrowserExtension   bool     `json:"browser_extension"`      // native-messaging host registered
-	VdiMode            bool     `json:"vdi_mode,omitempty"`     // non-persistent desktop; server dedupes agent_id
-	GoldenImageID      string   `json:"golden_image_id,omitempty"`
+	ClientCertPEM           string   `json:"client_cert_pem,omitempty"`
+	ClientKeyProtected      string   `json:"client_key_protected,omitempty"`
+	AgentID                 string   `json:"agent_id"`
+	ServerURL               string   `json:"server_url"`
+	TokenProtected          string   `json:"token_protected"`      // base64(DPAPI(token))
+	CAFile                  string   `json:"ca_file,omitempty"`    // extra CA (PEM) for a private PKI
+	AuthorizedGroups        []string `json:"authorized_groups"`    // e.g. ACME\Domain Admins (display)
+	AuthorizedSIDs          []string `json:"authorized_sids"`      // resolved at install time, used in ACLs
+	UninstallPubKey         string   `json:"uninstall_public_key"` // Ed25519, base64url raw 32 bytes
+	EnforcementLocal        bool     `json:"enforcement_allowed"`  // local opt-in; server mode must also be enforce
+	MaxContentBytes         int64    `json:"max_content_bytes"`    // files larger than this: metadata + hash only
+	HeartbeatSeconds        int      `json:"heartbeat_seconds"`
+	SpoolMaxEvents          int      `json:"spool_max_events"`
+	InsecureSkipTLS         bool     `json:"insecure_skip_tls_verify,omitempty"` // dev only; refused for https in prod
+	Dev                     bool     `json:"dev,omitempty"`
+	Enrolled                bool     `json:"enrolled"` // TokenProtected holds a per-device credential
+	DeviceGroup             string   `json:"device_group,omitempty"`
+	MonitorShares           bool     `json:"monitor_network_shares"` // mapped drives / UNC targets (opt-in)
+	MonitorSync             bool     `json:"monitor_cloud_sync"`     // OneDrive/Dropbox/Box/iCloud folders
+	MonitorPrint            bool     `json:"monitor_printing"`       // spooler job audit (metadata)
+	BrowserExtension        bool     `json:"browser_extension"`      // native-messaging host registered
+	VdiMode                 bool     `json:"vdi_mode,omitempty"`     // non-persistent desktop; server dedupes agent_id
+	GoldenImageID           string   `json:"golden_image_id,omitempty"`
+	MinifilterScanTimeoutMs uint32   `json:"minifilter_scan_timeout_ms,omitempty"`
+	MinifilterFailOpen      *bool    `json:"minifilter_fail_open,omitempty"`
 }
 
 func defaultConfig() *Config {
