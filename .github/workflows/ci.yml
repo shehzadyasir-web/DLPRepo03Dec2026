@@ -37,18 +37,18 @@ jobs:
       DLP_LEGACY_CONSOLE: "1"
       PYTHONFAULTHANDLER: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: agent/go.mod
       - name: OCR / PDF tools
         run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-eng poppler-utils
       - name: Install (pinned)
         run: pip install -r requirements-lock.txt
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: "22"
       - name: Build React console
@@ -86,11 +86,11 @@ jobs:
       DLP_PYTEST_STATIC_TOKENS: "1"
       DLP_OCR: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: services/dlpd/go.mod
       - name: OCR / PDF tools
@@ -108,8 +108,8 @@ jobs:
   dlpd:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
         with:
           go-version-file: services/dlpd/go.mod
       - working-directory: services/dlpd
@@ -124,7 +124,7 @@ jobs:
           export DLP_ICAP_SQUID_E2E=1
           export DLP_ICAP_E2E_POLICY="$PWD/policies/default.yaml"
           bash scripts/icap-squid-e2e.sh | tee /tmp/icap-squid-matrix.log
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
       - name: Flask↔Go contract parity
@@ -137,8 +137,8 @@ jobs:
   agent-linux:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
         with:
           go-version-file: agent/go.mod
       - name: OCR tools (endpoint agent item h)
@@ -159,8 +159,8 @@ jobs:
   agent-linux-build:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
         with:
           go-version-file: agent/go.mod
       - name: Build Linux agent binary
@@ -174,7 +174,7 @@ jobs:
       - name: udev parser tests
         working-directory: agent/linux
         run: go test ./...
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: agent-linux
           path: agent/dist/dlp-agent-linux
@@ -182,8 +182,8 @@ jobs:
   agent-darwin-build:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
         with:
           go-version-file: agent/go.mod
       - name: Cross-compile macOS agents
@@ -191,7 +191,7 @@ jobs:
         run: |
           chmod +x build-darwin.sh
           VERSION=ci-${{ github.run_number }} ./build-darwin.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: agent-darwin
           path: |
@@ -201,8 +201,8 @@ jobs:
   agent-windows:
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
         with:
           go-version-file: agent/go.mod
       - name: Go tests on real Windows APIs
@@ -246,7 +246,7 @@ jobs:
           $pfx = "$env:RUNNER_TEMP\codesign.pfx"
           [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:CODESIGN_PFX_BASE64))
           signtool sign /f $pfx /p $env:CODESIGN_PASSWORD /fd SHA256 /d "DLP Agent" DLP-Agent.msi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: agent-unsigned
           path: |
@@ -256,7 +256,7 @@ jobs:
   secrets-scan:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
       - uses: gitleaks/gitleaks-action@v2
@@ -267,11 +267,11 @@ jobs:
   supply-chain:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: agent/go.mod
       - name: Known vulnerabilities in Python dependencies
@@ -281,7 +281,7 @@ jobs:
         run: go install golang.org/x/vuln/cmd/govulncheck@latest && govulncheck ./...
       - name: SBOM (CycloneDX JSON)
         run: pip install -r requirements-lock.txt && python scripts/make_sbom.py --out sbom.cdx.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: sbom
           path: sbom.cdx.json
