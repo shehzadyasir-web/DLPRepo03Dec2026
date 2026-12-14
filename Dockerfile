@@ -1,6 +1,6 @@
 # DLP console + API image. Same image runs on any cloud (EKS, AKS, GKE, ACK, OKE, DOKS, OpenShift, ...).
 #   docker build -t <registry>/dlp:<version> .
-ARG BASE_IMAGE=python:3.12-slim-bookworm
+ARG BASE_IMAGE=python:3.13-slim-bookworm
 FROM ${BASE_IMAGE}
 
 # INSTALL_DEPS=0 only for the offline test base (scripts/build_local_base_image.sh), which already has them.

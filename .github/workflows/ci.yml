@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.13"
       - uses: actions/setup-go@v5
         with:
           go-version-file: agent/go.mod
@@ -50,7 +50,7 @@ jobs:
         run: pip install -r requirements-lock.txt
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
       - name: Build React console
         working-directory: console
         run: npm ci && npm run build
@@ -89,7 +89,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.13"
       - uses: actions/setup-go@v5
         with:
           go-version-file: services/dlpd/go.mod
@@ -126,7 +126,7 @@ jobs:
           bash scripts/icap-squid-e2e.sh | tee /tmp/icap-squid-matrix.log
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.13"
       - name: Flask↔Go contract parity
         env:
           RUN_DLPD_PARITY: "1"
@@ -270,7 +270,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.13"
       - uses: actions/setup-go@v5
         with:
           go-version-file: agent/go.mod

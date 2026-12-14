@@ -3,7 +3,7 @@
 # Assembles a minimal "python + dependencies" base image from the host's own Python installation, for
 # environments where Docker Hub is unreachable. It lets the real Dockerfile be built and run with:
 #   docker build --build-arg BASE_IMAGE=dlp-localbase:test --build-arg INSTALL_DEPS=0 -t dlp:test .
-# Real builds use the default python:3.12-slim base and install requirements-prod.txt (incl. gunicorn, psycopg).
+# Real builds use the default python:3.13-slim base and install requirements-prod.txt (incl. gunicorn, psycopg).
 set -euo pipefail
 PY="$(readlink -f "$(command -v python3)")"
 WORK="$(mktemp -d)"; ROOTFS="$WORK/rootfs"; mkdir -p "$ROOTFS"
