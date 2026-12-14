@@ -7,10 +7,12 @@ import (
 	"syscall"
 )
 
-func fileInodePlatform(path string, st os.FileInfo) uint64 {
+func fileLogIdentityPlatform(path string, st os.FileInfo) logFileIdentity {
 	_ = path
 	if sys, ok := st.Sys().(*syscall.Stat_t); ok {
-		return uint64(sys.Ino)
+		return logFileIdentity{FileIndex: uint64(sys.Ino), OK: true}
 	}
-	return 0
+	return logFileIdentity{OK: false}
 }
+
+func logIdentityFailureDetail(string, os.FileInfo) string { return "stat inode unavailable" }

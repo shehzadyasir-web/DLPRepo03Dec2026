@@ -4,8 +4,10 @@ package main
 
 import "os"
 
-func fileInodePlatform(path string, st os.FileInfo) uint64 {
+func fileLogIdentityPlatform(path string, st os.FileInfo) logFileIdentity {
 	_ = path
 	_ = st
-	return 0
+	return logFileIdentity{OK: false}
 }
+
+func logIdentityFailureDetail(string, os.FileInfo) string { return "platform unsupported" }

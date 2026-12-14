@@ -22,6 +22,8 @@ const (
 type logWatchState struct {
 	Offset    int64  `json:"offset"`
 	Inode     uint64 `json:"inode,omitempty"`
+	VolSerial uint32 `json:"vol_serial,omitempty"`
+	IdOK      bool   `json:"id_ok,omitempty"`
 	Size      int64  `json:"size"`
 	MtimeNano int64  `json:"mtime_ns"`
 }
@@ -99,11 +101,25 @@ func (w *logWatcher) scanFile(a *Agent, path string, integrity, scanContent bool
 	if st.IsDir() {
 		return
 	}
-	ino := fileInode(path, st)
+	ident := fileLogIdentity(path, st)
 	prev, ok := w.state[path]
-	cur := logWatchState{Offset: prev.Offset, Inode: ino, Size: st.Size(), MtimeNano: st.ModTime().UnixNano()}
+	cur := logWatchState{
+		Offset:    prev.Offset,
+		Inode:     prev.Inode,
+		VolSerial: prev.VolSerial,
+		IdOK:      prev.IdOK,
+		Size:      st.Size(),
+		MtimeNano: st.ModTime().UnixNano(),
+	}
+	if ident.OK {
+		cur.Inode = ident.FileIndex
+		cur.VolSerial = ident.VolumeSerial
+		cur.IdOK = true
+	} else if ok && prev.IdOK {
+		a.log.Printf("logwatch: file identity unavailable for %s (%s); skipping inode comparison", path, logIdentityFailureDetail(path, st))
+	}
 	if integrity && ok {
-		if ino != 0 && prev.Inode != 0 && ino != prev.Inode {
+		if logInodeTamper(prev, ident) {
 			a.addTamper("log_integrity", "watched log replaced (inode change): "+path, "", "")
 		} else if st.Size() < prev.Size {
 			a.addTamper("log_integrity", "watched log truncated: "+path, "", "")
@@ -293,8 +309,13 @@ func tailGrowth(path string, st *logWatchState, budget int64) (lines []string, i
 	return lines, ioBytes, st.Offset, sc.Err()
 }
 
+// fileInode returns the platform file index when identity lookup succeeded.
 func fileInode(path string, st os.FileInfo) uint64 {
-	return fileInodePlatform(path, st)
+	id := fileLogIdentity(path, st)
+	if !id.OK {
+		return 0
+	}
+	return id.FileIndex
 }
 
 func windowsLogClearEventIDs() []string {
