@@ -175,7 +175,7 @@ export default function OverviewPage() {
               <CartesianGrid stroke={chartGrid()} vertical={false} />
               <XAxis dataKey="day" hide />
               <YAxis domain={[0, 100]} hide />
-              <Tooltip formatter={(v: number) => [`${v}`, "Risk"]} />
+              <Tooltip formatter={(v) => [`${v ?? ""}`, "Risk"]} />
               <Line type="monotone" dataKey="score" stroke={BAND_COLORS[risk?.band ?? "low"]} dot={false} strokeWidth={2} />
             </LineChart>
           </ResponsiveContainer>
