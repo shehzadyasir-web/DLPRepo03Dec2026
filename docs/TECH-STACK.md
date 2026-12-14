@@ -105,7 +105,7 @@ JavaScript, Manifest V3 (Chrome/Edge); native messaging to Go agent.
 |------|---------|
 | Docker | `Dockerfile` on Python 3.13 slim |
 | Docker Compose | `docker/` (lab stacks) |
-| Kubernetes | `k8s/` manifests |
+| Kubernetes | `deploy/k8s/` manifests |
 | Terraform | samples in `deploy/` (provider pins per module) |
 | GitHub Actions | `ubuntu-24.04`, `windows-2022`; `actions/checkout@v6` (SHA-256 object format), `setup-python@v6`, `setup-go@v6`, `setup-node@v6`, `upload-artifact@v6` |
 | PowerShell | 5.1+ (`deploy/agent/Install-DLPAgent.ps1`, minifilter VM scripts) |

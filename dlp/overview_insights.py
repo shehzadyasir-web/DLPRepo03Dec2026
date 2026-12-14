@@ -92,6 +92,7 @@ class OverviewContext:
     pci: Any
     settings: Any
     notifier: Any | None = None
+    compliance_reports: Any | None = None  # callable(channels) -> pci/rmit/pdpa reports (same as /api/compliance/*)
 
 
 class OverviewInsights:
@@ -237,18 +238,24 @@ class OverviewInsights:
             "ueba_anomaly": ueba_anomaly,
         }
 
-    def _compliance_frameworks(self, allowed, principal) -> dict:
+    def _compliance_frameworks(self, _allowed, principal) -> dict:
         from .compliance_evidence import build_compliance_reports, compliance_framework_rings
 
-        reports = build_compliance_reports(
-            svc=self.ctx.svc,
-            store=self.ctx.store,
-            settings=self.ctx.settings,
-            pci=self.ctx.pci,
-            notifier=self.ctx.notifier,
-            channels=principal.channels,
-        )
-        return compliance_framework_rings(reports)
+        if self.ctx.compliance_reports is not None:
+            reports = self.ctx.compliance_reports(principal.channels)
+        else:
+            reports = build_compliance_reports(
+                svc=self.ctx.svc,
+                store=self.ctx.store,
+                settings=self.ctx.settings,
+                pci=self.ctx.pci,
+                notifier=self.ctx.notifier,
+                channels=principal.channels,
+            )
+        rings = compliance_framework_rings(reports)
+        for key in ("pci", "rmit", "pdpa"):
+            rings[key]["pct"] = reports[key]["pass_rate_pct"]
+        return rings
 
     def _upsert_snapshot(self, day: str, risk_score: float, components: dict, compliance: dict) -> None:
         now = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")

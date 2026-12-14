@@ -20,13 +20,14 @@ def build_compliance_reports(
     """Single code path for compliance tabs, overview widgets, and CSV exports."""
     from . import pdpa, rmit
 
+    allowed = channels if channels else None
     pci_kw: dict = {}
     if at is not None:
         pci_kw["at"] = at
     return {
-        "pci": pci.report(channels or None, **pci_kw),
-        "rmit": rmit.report(svc, channels, store=store),
-        "pdpa": pdpa.report(svc, store, settings, channels, notifier),
+        "pci": pci.report(allowed, **pci_kw),
+        "rmit": rmit.report(svc, allowed, store=store),
+        "pdpa": pdpa.report(svc, store, settings, allowed, notifier),
     }
 
 

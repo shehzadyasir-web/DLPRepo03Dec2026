@@ -751,7 +751,7 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         days = min(90, max(7, int(a.get("days", 90))))
         ins = OverviewInsights(
             OverviewContext(store=store, accounts=accounts, svc=svc, agents=agents, pci=pci, settings=cfg,
-                          notifier=notify))
+                          notifier=notify, compliance_reports=compliance_reports_for))
         return jsonify(ins.risk_payload(g.principal, days))
 
     @app.get("/api/overview/compliance-rate")
@@ -761,7 +761,7 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
         days = min(90, max(7, int(a.get("days", 90))))
         ins = OverviewInsights(
             OverviewContext(store=store, accounts=accounts, svc=svc, agents=agents, pci=pci, settings=cfg,
-                          notifier=notify))
+                          notifier=notify, compliance_reports=compliance_reports_for))
         return jsonify(ins.compliance_payload(g.principal, days))
 
     @app.get("/api/overview/kpis")
@@ -774,7 +774,7 @@ def create_app(database_url: str | None = None, users_file: str | Path | None = 
             return jsonify(error="invalid days"), 400
         ins = OverviewInsights(
             OverviewContext(store=store, accounts=accounts, svc=svc, agents=agents, pci=pci, settings=cfg,
-                          notifier=notify))
+                          notifier=notify, compliance_reports=compliance_reports_for))
         return jsonify(ins.kpis_payload(g.principal, days_i))
 
     @app.get("/api/ueba/user/<path:username>")

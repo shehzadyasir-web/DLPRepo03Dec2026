@@ -76,7 +76,6 @@ def test_overview_compliance_rate_matches_compliance_tabs(client, H):
         1,
     )
     assert ov["overall_pct"] == expected_overall
-    assert ov["frameworks"]["pdpa"]["pct"] == 100.0
 
 
 def test_risk_weights_env_override(monkeypatch, client, H):

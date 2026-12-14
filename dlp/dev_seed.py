@@ -8,6 +8,7 @@ from pathlib import Path
 import yaml
 
 from . import custom_rules as custom_rules_mod
+from .fixture_rebase import _ANCHOR as _FIXTURE_TIMELINE_ANCHOR
 from .rbac import Principal
 from .store import _j, utcnow
 
@@ -44,10 +45,18 @@ _DEMO_CUSTOM_RULES = [
 ]
 
 
+def _parse_utc_iso(iso: str) -> dt.datetime:
+    return dt.datetime.fromisoformat(iso.replace("Z", "+00:00"))
+
+
 def seed_demo_agents(agents_svc) -> int:
     """Register ~12 synthetic agents via heartbeat (mixed OS, rings, one stale, one isolated)."""
     now = utcnow()
-    stale_at = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=4)).isoformat().replace("+00:00", "Z")
+    now_dt = _parse_utc_iso(now)
+    # Same fakeable clock as heartbeats, but never newer than the fixture timeline (fake-clock compliance
+    # tests freeze around 2026-12-07; wall-clock "now − 4d" eventually passes that and breaks stale counts).
+    stale_dt = min(now_dt - dt.timedelta(days=4), _FIXTURE_TIMELINE_ANCHOR - dt.timedelta(days=4))
+    stale_at = stale_dt.isoformat().replace("+00:00", "Z")
     specs = [
         ("win-fin-001", "WS-FIN-01", "windows", "amd64", "1.2.0", "finance-pcs", "pilot", False, now),
         ("win-fin-002", "WS-FIN-02", "windows", "amd64", "1.2.0", "finance-pcs", "pilot", False, now),
