@@ -1,17 +1,95 @@
-# Technology decisions
+# DataWarden technology stack (pinned versions)
 
-Rule applied: keep what already meets the requirement, and add a technology only where it closes a demonstrated gap.
+Authoritative version pins for CI, containers, and release builds as of the **`cursor/toolchain-upgrade`** branch (Dec 2026). Ranges live in `requirements*.txt`; exact pins in `requirements-lock.txt`, `console/package-lock.json`, and `go.sum`.
 
-| Component | Existing | Recommended | Reason | Dependencies | Migration effort | Validation |
-|---|---|---|---|---|---|---|
-| Endpoint agent (Windows service) | Go, standard library only | **Keep Go** | One static .exe for x86 and x64 with no runtime. Memory-safe parsing. Cross-compiles and unit-tests on any CI. C#/.NET would add the .NET runtime and Windows-only builds for little gain. Rust is equally suitable but would be a rewrite. | Go 1.27 toolchain (build only; windows/386 still a first-class port) | None | `go test` (386 and amd64), `go vet` for windows/386 and amd64, live tests against the server |
-| Pre-write file interception | None (post-write removal) | **C kernel minifilter (Filter Manager)** | The only supported way to stop a write before it completes. Parsing and inspection stay in user mode, so the driver only holds the I/O and asks the agent. | WDK, **EV certificate and Microsoft attestation signing**, HLK testing | High, **blocked** (signing) | WHQL/HLK, driver verifier on test VMs |
-| Device control (block unapproved USB before mount) | None | **Use Defender for Endpoint Device Control / Intune** policies driven by our approved-device list | It is built into Windows and already signed. Writing our own would need a driver. | Intune/Defender licence | Low (export list) | Pilot on a test VM |
-| Browser / paste / AI prompt interception | None | **Chrome/Edge MV3 extension (JavaScript) + native-messaging host in the Go agent** | This is the industry pattern (see the benchmark). It intercepts before submit. Inspection runs in the agent's local detectors, so it works offline. | Chrome/Edge enterprise policy to force-install | Medium | Playwright with Chrome for Testing: extension loaded, real native host, uploads and pastes verified blocked (no network request) |
-| macOS agent | None | Swift / ObjC for Endpoint Security and System Extension; reuse Go core via cgo or a sidecar | ES framework entitlements require Apple approval | Apple Developer ID, ES entitlement | High, **not started** | — |
-| Backend | Python 3.13 / Flask / PostgreSQL | **Keep** | Meets current scale (benchmark in benchmark-postgres.md). Detection engine and policy are shared across all channels. | — | None | pytest on both DBs |
-| Console | Vanilla JS, strict CSP | **Keep** | No build chain and CSP-clean. React would add tooling without fixing a gap. | — | None | Playwright e2e |
-| OCR | None | **Tesseract 5 (Apache-2.0), server-side**, called as a subprocess with timeout and memory limits | Keeps image parsing off the endpoint and out of the web process. Mature open-source engine. | `tesseract-ocr` package in the server image | Low - **done** | `tests/test_extract.py` (incl. decompression bomb, corrupt image), OCR precision/recall in `docs/ACCURACY.md` |
-| PDF text | None | **pdftotext (poppler), server-side, sandboxed subprocess** (CPU/memory rlimits, 30 s timeout, 25 MB cap); scanned PDFs without a text layer go to pdftoppm + Tesseract | Common DLP gap: PDFs were reported as uninspectable | poppler-utils (GPL, used as a separate process) | Low - **done** | `tests/test_extract.py` (text layer, scanned, malformed, encrypted), `docs/ACCURACY.md` |
-| ML classification | None | **Not adopted for enforcement.** scikit-learn (BSD) offline evaluation only; ONNX Runtime only if a model ships. | Measured: a char-n-gram logistic-regression baseline did not beat the rules on held-out data for the three document classifiers. The measured gap that existed (`db_password=` style secrets, recall 0.64) was a rule bug and was fixed in the rule (now 0.98). | — | — | `scripts/measure_accuracy.py` → ACCURACY.md |
-| Agent updates | Manual reinstall | **Ed25519-signed update manifest + SHA-256, rings (pilot/broad), keep previous binary for rollback** | Must not trust TLS alone for code delivery | Signing key in the secret manager | Medium - **done** | `tests/test_agent_update.py` (live: three real builds - good, crash-looping, tampered on server; API: rings, two-person promotion, signed rollback) + Go unit tests for the rollback state machine |
+## Server (Python)
+
+| Component | Version | Notes |
+|-----------|---------|--------|
+| Python (CI / Docker) | **3.13** | `python:3.13-slim-bookworm` image; GitHub Actions `setup-python` |
+| Flask | 3.1.3 | |
+| Werkzeug | 3.1.9 | |
+| Gunicorn | 27.0.1 | WSGI production server |
+| psycopg | 3.3.10 (+ binary, pool 3.3.4) | PostgreSQL |
+| SQLite | built-in | Dev / single-node |
+| cryptography | 51.0.1 | TLS, Fernet evidence, JWT crypto |
+| PyJWT | 2.15.1 | |
+| PyYAML | 6.0.4 | Policy bundles |
+| Pillow | 13.0.0 | Image guardrails before OCR |
+| google-re2 | 1.1.20261208 | Admin regex (linear time) |
+| regex | 2026.12.10 | Fallback patterns |
+| pycryptodome | 3.23.0 | Keccak / EIP-55 ETH wallet checksums |
+| segno | 1.6.6 | MFA QR (optional) |
+| **OCR / PDF** | Tesseract 5.x, poppler-utils | Subprocesses in `dlp/extract.py` |
+| **SAML / OIDC tests** | signxml 5.4.0, lxml 6.2.1 | Test fixtures only |
+| pytest | 9.2.0 | |
+| playwright | 1.66.0 | Browser / extension E2E |
+| reportlab | 5.1.3 | Synthetic PDFs in tests only |
+
+## dlpd (Go service)
+
+| Component | Version |
+|-----------|---------|
+| Go toolchain | **1.27.5** |
+| github.com/lib/pq | 1.12.3 |
+| github.com/mattn/go-sqlite3 | 1.14.55 |
+| golang.org/x/crypto | 0.61.0 |
+| github.com/fernet/fernet-go | 0.0.0-20240119011108-303da6aec611 |
+| gopkg.in/yaml.v3 | 3.0.1 |
+
+## Console (TypeScript / Node)
+
+| Component | Version |
+|-----------|---------|
+| Node.js (CI) | **22.x** (Active LTS line; `engines`: `>=22`) |
+| React / react-dom | **19.3.1** |
+| react-router-dom | 7.18.7 |
+| recharts | 3.11.3 |
+| Vite | 8.4.2 |
+| @vitejs/plugin-react | 6.3.1 |
+| TypeScript | **5.9.3** (held on 5.x; TS 7 available but not required for build) |
+
+Build: `(cd console && npm ci && npm run build)` → `dlp/web/dist/`.
+
+## Windows endpoint agent (Go)
+
+| Component | Version |
+|-----------|---------|
+| Go | **1.27.5** |
+| golang.org/x/sys | 0.51.0 |
+| Targets | windows/386, windows/amd64, windows/arm64 |
+| Native clipboard | **dlp-clipguard** C++17, Win32, LLVM-MinGW static build (`agent/native/`, `agent/build.ps1`) |
+
+## USB minifilter (Windows kernel)
+
+| Component | Version / note |
+|-----------|----------------|
+| Language | C (WDK) |
+| Toolset | **WindowsKernelModeDriver10.0** (VS 2022 + WDK) |
+| Driver | `dwusbflt.sys` — Filter Manager, placeholder altitude **260500.5** |
+| Lab validation | Test-signing, **Driver Verifier** (`/standard`), isolated VM scripts |
+| Production | **EV code signing** + Microsoft Partner Center attestation / WHQL (blocked until owner approval) |
+
+## Browser extension
+
+| Component | Version |
+|-----------|---------|
+| JavaScript | ES modules, no bundler |
+| Platform | **Chrome / Edge Manifest V3** |
+| Native messaging | Go `dlp-agent` (`native-host`, clipguard) |
+
+## Deploy / CI
+
+| Component | Version |
+|-----------|---------|
+| Docker | `Dockerfile` multi-stage Python 3.13 slim |
+| Compose / K8s | `docker/`, `k8s/` manifests (orchestration as documented in ops guides) |
+| Terraform | Optional IaC samples in `deploy/` (provider versions per module) |
+| GitHub Actions | `ubuntu-24.04`, `windows-2022`; checkout v4, setup-python v5, setup-go v5, setup-node v4 |
+| PostgreSQL (CI service) | 16 |
+| PowerShell | 5.1+ install/MSI scripts (`deploy/agent/`) |
+| WiX | 5.0.2 (unsigned MSI in CI when no signing secret) |
+
+## Policy constraints (unchanged)
+
+No keystroke logging, face recognition, screen-photo detection, or watermarking in this codebase (PDPA alignment).
